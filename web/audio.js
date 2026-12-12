@@ -71,6 +71,7 @@ export function createEngine(Tone) {
   let kit = null;
   let started = false;
   let textureProb = 0;
+  let daylight = 0; // 0 night .. 1 day, from the page's time of day
   let intensity = 0;
   let burst = 1;
   const groove = createBeat();
@@ -102,7 +103,7 @@ export function createEngine(Tone) {
 
   transport.bpm.value = 84;
   transport.scheduleRepeat((time) => {
-    if (kit && active) kit.texture(time, textureProb);
+    if (kit && active) kit.texture(time, textureProb, daylight);
   }, 1 / 40);
 
   return {
@@ -161,6 +162,11 @@ export function createEngine(Tone) {
         }
       }
       if (!on) textureProb = 0;
+    },
+
+    // Time of day for the ambience (crickets at night only).
+    setDaylight(d) {
+      daylight = d;
     },
 
     // rate: smoothed issuances per second -> texture density.
@@ -476,8 +482,8 @@ const KITS = {
         chimes.triggerAttackRelease(hz(kind === 'wildcard' ? midi : midi + 12), '2n', time, 0.55);
       },
       sources: [bed(T, out.rain, { filter: 'bandpass', lfo: [0.05, 300, 900], volume: -34 })],
-      texture(time, p) {
-        if (time > chirpEnd && Math.random() < p * 0.12) {
+      texture(time, p, day = 0) {
+        if (time > chirpEnd && Math.random() < p * 0.12 * (1 - day)) { // crickets sing at night
           chirpEnd = time + 0.1; // one chirp at a time: the synth is monophonic
           pan.pan.setValueAtTime(Math.random() * 1.8 - 0.9, time);
           const f = 4200 + Math.random() * 600;

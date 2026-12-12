@@ -5,6 +5,7 @@ import { createScheduler } from './sched.js';
 import { GROOVES, harmonyAt, intensityOf } from './beat.js';
 import { createApp } from './app.js';
 import { createField, truncate } from './visuals.js';
+import { createClock, daylight, elevation } from './daytime.js';
 
 const Tone = window.Tone;
 const $ = (id) => document.getElementById(id);
@@ -13,12 +14,19 @@ const RECENT_MAX = 5;
 // Notes follow the current scene's chords (called per slot, after the field exists).
 const sched = createScheduler({ harmony: (i) => harmonyAt(GROOVES[field.scene], i) });
 // Page panels the moving names steer around, measured where they actually are.
-const PANELS = ['.wordmark', '.info', '.badges', '.scene-pick', '.counters', '.mixer'].map((q) => document.querySelector(q));
+const PANELS = ['.wordmark', '.info', '.badges', '.scene-pick', '.daytime', '.counters', '.mixer'].map((q) => document.querySelector(q));
 const avoid = () =>
   PANELS.map((el) => el.getBoundingClientRect())
     .filter((r) => r.width && r.height)
     .map((r) => ({ x: r.left, y: r.top, w: r.width, h: r.height }));
-const field = createField({ canvas: $('field'), list: $('log'), why: $('why'), avoid });
+// Time of day: the visitor's clock, or the scrubber / "play day" override.
+const clock = createClock();
+const tod = () => {
+  const hour = clock.hour();
+  const el = elevation(hour, clock.sun());
+  return { ...el, day: daylight(el.e), hour };
+};
+const field = createField({ canvas: $('field'), list: $('log'), why: $('why'), avoid, tod });
 
 // Scene picker; the choice is remembered on this browser only.
 function savedScene() {
@@ -30,11 +38,43 @@ function savedScene() {
 }
 let engine = null;
 // Each scene has its own sound kit and groove; the engine crossfades between them.
+const DAYTIME_SCENES = new Set(['landscape', 'ocean']);
 const setScene = (name) => {
   const chosen = field.setScene(name);
   if (engine) engine.setKit(chosen);
+  $('daytime').classList.toggle('hidden', !DAYTIME_SCENES.has(chosen));
   return chosen;
 };
+
+// The time-of-day control: dragging sets the hour, "play day" runs a day in a minute, "live" follows the clock.
+const hhmm = (hour) => {
+  const m = Math.floor((((hour % 24) + 24) % 24) * 60);
+  return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+};
+function showTime() {
+  const hour = clock.hour();
+  if (clock.mode !== 'manual') $('tod').value = String(Math.floor(hour * 60));
+  $('tod').setAttribute('aria-valuetext', hhmm(hour));
+  $('todOut').textContent = clock.mode === 'live' ? `live ${hhmm(hour)}` : hhmm(hour);
+  $('todPlay').setAttribute('aria-pressed', String(clock.mode === 'play'));
+  $('todLive').setAttribute('aria-pressed', String(clock.mode === 'live'));
+  const day = daylight(elevation(hour, clock.sun()).e);
+  engine?.setDaylight(day);
+  document.body.classList.toggle('bright', DAYTIME_SCENES.has(field.scene) && day > 0.35);
+}
+$('tod').addEventListener('input', (e) => {
+  clock.set(Number(e.target.value) / 60);
+  showTime();
+});
+$('todPlay').addEventListener('click', () => {
+  clock.play();
+  showTime();
+});
+$('todLive').addEventListener('click', () => {
+  clock.live();
+  showTime();
+});
+setInterval(showTime, 250);
 $('scene').value = setScene(savedScene());
 $('scene').addEventListener('change', (e) => {
   e.target.value = setScene(e.target.value);
@@ -229,6 +269,7 @@ window.__choir = {
   get peak() { return engine ? engine.peak() : -Infinity; },
   get spectrum() { return engine ? engine.spectrum() : null; },
   get engine() { return engine; }, // for level checks from the console
+  get clock() { return clock; },
   get sockets() { return app.sockets(); },
   get loops() { return loops; },
   get lateness() { return Math.round(lateness * 1000); }, // ms

@@ -7,6 +7,8 @@
 // mark(ctx, state, spark, x, y, alpha, color, now), onSpark?(state, spark, w, h, now) }
 // The scene decides how names arrive and move; the field keeps them apart and out of the UI.
 
+import { daylight, mix, palette } from './daytime.js';
+
 const TAU = Math.PI * 2;
 
 function rng(seed) {
@@ -267,75 +269,78 @@ const landscape = {
   },
   build(w, h) {
     const r = rng(11);
-    const [bg, g] = layer(w, h);
-    const sky = g.createLinearGradient(0, 0, 0, h);
-    sky.addColorStop(0, '#050817');
-    sky.addColorStop(0.35, '#121536');
-    sky.addColorStop(0.58, '#33244a');
-    sky.addColorStop(0.7, '#6e3f58');
-    sky.addColorStop(0.78, '#a25a58');
-    sky.addColorStop(1, '#b8705c');
-    g.fillStyle = sky;
-    g.fillRect(0, 0, w, h);
-
+    // Stars on their own layer, so they can fade with the daylight.
+    const [stars, sg] = layer(w, h);
     for (let i = 0, n = Math.round((w * h) / 5000); i < n; i++) {
       const y = r() ** 1.6 * h * 0.55;
-      g.fillStyle = `rgba(255, 255, 255, ${(0.75 - y / h) * r()})`;
+      sg.fillStyle = `rgba(255, 255, 255, ${(0.75 - y / h) * r()})`;
       const s = r() ** 4 + 0.5;
-      g.fillRect(r() * w, y, s, s);
+      sg.fillRect(r() * w, y, s, s);
     }
-
-    // Moon with a soft halo and faint maria.
-    const mx = w * 0.8;
-    const my = h * 0.2;
-    g.drawImage(glow('#cdbfe8', 150), mx - 150, my - 150, 300, 300);
-    g.globalAlpha = 0.5;
-    g.drawImage(glow('#cdbfe8', 150), mx - 150, my - 150, 300, 300);
-    g.globalAlpha = 1;
-    g.fillStyle = '#efe7d3';
-    g.beginPath();
-    g.arc(mx, my, 24, 0, TAU);
-    g.fill();
-    g.fillStyle = 'rgba(120, 110, 100, 0.18)';
-    for (const [dx, dy, rr] of [[-7, -5, 7], [6, 4, 5], [-2, 9, 4], [9, -8, 3]]) {
-      g.beginPath();
-      g.arc(mx + dx, my + dy, rr, 0, TAU);
-      g.fill();
-    }
-
-    // Ridges, far to near, with haze between them.
-    const layers = [
-      { base: 0.6, amp: 0.16, rough: 0.55, color: '#3c2d4f', haze: '#b0686a' },
-      { base: 0.69, amp: 0.14, rough: 0.55, color: '#271f3c', haze: '#8a4f60' },
-      { base: 0.78, amp: 0.12, rough: 0.6, color: '#151529', haze: '#4c3352' },
-      { base: 0.88, amp: 0.08, rough: 0.6, color: '#08090f', haze: null },
+    // Ridges, far to near; painted in the current light by paintRidges.
+    const ridges = [
+      { base: 0.6, pts: ridge(r, w, 0.6 * h, 0.16 * h, 0.55) },
+      { base: 0.69, pts: ridge(r, w, 0.69 * h, 0.14 * h, 0.55) },
+      { base: 0.78, pts: ridge(r, w, 0.78 * h, 0.12 * h, 0.6) },
+      { base: 0.88, pts: ridge(r, w, 0.88 * h, 0.08 * h, 0.6) },
     ];
-    for (const L of layers) {
-      const pts = ridge(r, w, L.base * h, L.amp * h, L.rough);
-      g.fillStyle = L.color;
-      g.beginPath();
-      g.moveTo(0, h);
-      for (const [x, y] of pts) g.lineTo(x, y);
-      g.lineTo(w, h);
-      g.fill();
-      if (L.haze) {
-        const hz = g.createLinearGradient(0, L.base * h - 0.02 * h, 0, L.base * h + 0.12 * h);
-        hz.addColorStop(0, rgba(L.haze, 0));
-        hz.addColorStop(0.5, rgba(L.haze, 0.16));
-        hz.addColorStop(1, rgba(L.haze, 0));
-        g.fillStyle = hz;
-        g.fillRect(0, 0, w, h);
-      }
-    }
-
     const mist = Array.from({ length: 3 }, (_, i) => ({ y: h * (0.66 + i * 0.08), v: 0.006 + r() * 0.01, o: r() * w }));
     const twinkles = Array.from({ length: 30 }, () => ({ x: r() * w, y: r() ** 1.6 * h * 0.45, p: r() * TAU, v: 0.001 + r() * 0.002 }));
-    return { bg, mist, twinkles };
+    const [front, fg] = layer(w, h);
+    return { stars, ridges, front, fg, mist, twinkles, paintedAt: -Infinity, key: null };
   },
   frame(ctx, st, w, h, now) {
-    ctx.drawImage(st.bg, 0, 0, w, h);
-    for (const t of st.twinkles) sprite(ctx, '#ffffff', 3, t.x, t.y, 0.2 + 0.6 * (0.5 + 0.5 * Math.sin(now * t.v + t.p)) ** 2);
-    const m = glow('#d8c4e0', 64);
+    const tod = st.tod ?? DUSK;
+    const pal = palette(tod.e);
+    // Sky: a live gradient (one fill a frame).
+    const sky = ctx.createLinearGradient(0, 0, 0, h * 0.9);
+    pal.sky.forEach((c, i) => sky.addColorStop([0, 0.35, 0.58, 0.7, 0.78, 1][i], c));
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, w, h);
+    if (pal.stars > 0.01) {
+      ctx.globalAlpha = pal.stars;
+      ctx.drawImage(st.stars, 0, 0, w, h);
+      for (const t of st.twinkles) sprite(ctx, '#ffffff', 3, t.x, t.y, pal.stars * (0.2 + 0.6 * (0.5 + 0.5 * Math.sin(now * t.v + t.p)) ** 2));
+    }
+    // Sun by day, moon by night, each on an arc from left (rising) to right (setting), behind the ridges.
+    const horizon = h * 0.62;
+    const arc = (e, rising) => ({ x: w * (rising ? 0.1 + 0.4 * e : 0.9 - 0.4 * e), y: horizon - e * h * 0.5 });
+    if (tod.e > -0.12) {
+      const { x, y } = arc(Math.max(0, tod.e), tod.rising);
+      const low = 1 - Math.min(1, Math.max(0, tod.e) / 0.25);
+      sprite(ctx, mix('#fff1c4', '#ffb070', low), 120, x, y, 0.5);
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = mix('#fffbe8', '#ffd08a', low);
+      ctx.beginPath();
+      ctx.arc(x, y, 22, 0, TAU);
+      ctx.fill();
+    }
+    if (tod.e < 0.12) {
+      const { x, y } = arc(Math.max(0, -tod.e), !tod.rising);
+      const a = 1 - (tod.day ?? 0);
+      sprite(ctx, '#cdbfe8', 150, x, y, 0.6 * a);
+      ctx.globalAlpha = a;
+      ctx.fillStyle = '#efe7d3';
+      ctx.beginPath();
+      ctx.arc(x, y, 24, 0, TAU);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(120, 110, 100, 0.18)';
+      for (const [dx, dy, rr] of [[-7, -5, 7], [6, 4, 5], [-2, 9, 4], [9, -8, 3]]) {
+        ctx.beginPath();
+        ctx.arc(x + dx, y + dy, rr, 0, TAU);
+        ctx.fill();
+      }
+    }
+    // Ridges and haze: repainted only when the light has changed, at most 10 times a second.
+    const key = pal.ridge.join() + pal.haze.join();
+    if (key !== st.key && now - st.paintedAt > 100) {
+      st.key = key;
+      st.paintedAt = now;
+      paintRidges(st, pal, w, h);
+    }
+    ctx.globalAlpha = 1;
+    ctx.drawImage(st.front, 0, 0, w, h);
+    const m = glow(mix('#d8c4e0', '#f4f4f0', tod.day ?? 0), 64);
     for (const s of st.mist) {
       const x = ((s.o + now * s.v) % (w * 1.6)) - w * 0.6;
       ctx.globalAlpha = 0.07;
@@ -343,15 +348,59 @@ const landscape = {
     }
     ctx.globalAlpha = 1;
   },
-  // A firefly (or a red lantern): flickering warm glow around a bright core.
+  // Night: a firefly (flickering warm glow). Day: a dandelion seed. A suspicious name is a red lantern either way.
   mark(ctx, st, s, x, y, alpha, color, now) {
     const sus = s.kind === 'sus';
+    const day = sus ? 0 : (st.tod?.day ?? 0);
     const flicker = 0.65 + 0.35 * Math.sin(now * 0.007 + s.born * 3);
-    sprite(ctx, sus ? color : '#ffd27a', sus ? 22 : 12, x, y, alpha * flicker * (sus ? 1 : 0.6));
-    sprite(ctx, color, sus ? 10 : 7, x, y, alpha * flicker);
-    sprite(ctx, '#fff6d6', 2, x, y, alpha);
+    if (day < 1) {
+      const a = alpha * (1 - day);
+      sprite(ctx, sus ? color : '#ffd27a', sus ? 22 : 12, x, y, a * flicker * (sus ? 1 : 0.6));
+      sprite(ctx, color, sus ? 10 : 7, x, y, a * flicker);
+      sprite(ctx, '#fff6d6', 2, x, y, a);
+    }
+    if (day > 0) {
+      const sway = Math.sin(now * 0.002 + s.born) * 0.3;
+      ctx.globalAlpha = alpha * day * 0.9;
+      ctx.strokeStyle = '#fbfbf4';
+      ctx.lineWidth = 0.8;
+      ctx.beginPath();
+      ctx.moveTo(x, y + 7);
+      ctx.lineTo(x, y);
+      for (let i = 0; i < 9; i++) {
+        const t = sway - Math.PI / 2 + ((i - 4) / 4) * 1.2;
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + Math.cos(t) * 6, y + Math.sin(t) * 6);
+      }
+      ctx.stroke();
+      ctx.fillStyle = '#5b4a36';
+      ctx.fillRect(x - 1, y + 6, 2, 3);
+    }
   },
 };
+
+const DUSK = { e: -0.12, rising: false, day: daylight(-0.12) }; // without a clock: the original look
+
+function paintRidges(st, pal, w, h) {
+  const g = st.fg;
+  g.clearRect(0, 0, w, h);
+  st.ridges.forEach((L, i) => {
+    g.fillStyle = pal.ridge[i];
+    g.beginPath();
+    g.moveTo(0, h);
+    for (const [x, y] of L.pts) g.lineTo(x, y);
+    g.lineTo(w, h);
+    g.fill();
+    if (i < 3) {
+      const hz = g.createLinearGradient(0, L.base * h - 0.02 * h, 0, L.base * h + 0.12 * h);
+      hz.addColorStop(0, rgba(pal.haze[i], 0));
+      hz.addColorStop(0.5, rgba(pal.haze[i], 0.16));
+      hz.addColorStop(1, rgba(pal.haze[i], 0));
+      g.fillStyle = hz;
+      g.fillRect(0, 0, w, h);
+    }
+  });
+}
 
 // ---------------------------------------------------------------- ocean
 
@@ -419,7 +468,15 @@ const ocean = {
     return { bg, snow, rays, kelp };
   },
   frame(ctx, st, w, h, now) {
+    const day = st.tod?.day ?? 1;
     ctx.drawImage(st.bg, 0, 0, w, h);
+    // Night: the water darkens and the moon leaves a faint shimmer at the surface.
+    if (day < 1) {
+      ctx.fillStyle = `rgba(1, 5, 14, ${0.78 * (1 - day)})`;
+      ctx.fillRect(0, 0, w, h);
+      sprite(ctx, '#9fb8ff', 160, w * 0.62, -40, 0.18 * (1 - day));
+      ctx.globalAlpha = 1;
+    }
     // The rays sway slowly: redraw them at half resolution ~15 times a second, blit every frame.
     if (!st.rayLayer) {
       st.rayLayer = document.createElement('canvas');
@@ -434,14 +491,22 @@ const ocean = {
       g.clearRect(0, 0, w, h);
       drawRays(g, st, h, now);
     }
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.drawImage(st.rayLayer, 0, 0, w, h * 0.8);
-    ctx.globalCompositeOperation = 'source-over';
-    ctx.fillStyle = 'rgba(190, 225, 235, 0.35)';
-    for (const p of st.snow) {
-      const y = (p.y + now * p.v) % h;
-      ctx.fillRect(p.x + Math.sin(now * 0.0006 + p.p) * 8, y, p.s, p.s);
+    if (day > 0.02) {
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = day;
+      ctx.drawImage(st.rayLayer, 0, 0, w, h * 0.8);
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = 1;
     }
+    // Marine snow by day; at night every third speck glows like plankton.
+    ctx.fillStyle = 'rgba(190, 225, 235, 0.35)';
+    st.snow.forEach((p, i) => {
+      const x = p.x + Math.sin(now * 0.0006 + p.p) * 8;
+      const y = (p.y + now * p.v) % h;
+      if (day < 1 && i % 3 === 0) sprite(ctx, '#5cf2d6', 4, x, y, (1 - day) * (0.35 + 0.35 * Math.sin(now * 0.002 + p.p)));
+      ctx.globalAlpha = 1;
+      ctx.fillRect(x, y, p.s, p.s);
+    });
     ctx.strokeStyle = '#05241f';
     ctx.lineCap = 'round';
     for (const k of st.kelp) {
@@ -474,6 +539,8 @@ const ocean = {
       return;
     }
     sprite(ctx, color, 12, x, y, alpha * 0.35);
+    const night = 1 - (st.tod?.day ?? 1);
+    if (night > 0) sprite(ctx, '#5cf2d6', 16, x, y, alpha * night * 0.55); // bioluminescent at night
     ctx.globalAlpha = alpha * 0.9;
     ctx.strokeStyle = color;
     ctx.lineWidth = 1.2;

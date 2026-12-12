@@ -101,6 +101,31 @@ Status: **approved by the owner on 2026-12-12; nothing built yet.** It sits outs
 - **Birdsong:** it would need CC0 bird samples, and synthesised birds would sound artificial.
 - **Clickable eggs:** the owner decided against them.
 
+## Batch 1 built: time of day (2026-12-12)
+
+Approved by the owner on 2026-12-12.
+
+- **`web/daytime.js`:**
+  - Local-clock sun times at a nominal 45° latitude, with a daylight-saving shift.
+  - Elevation and daylight.
+  - A clock with live, manual and play-day modes.
+  - The sky palette keyframes.
+  - Tests: `test/daytime.test.js` (6), including a check that no warm-hour sky colour reads as red.
+- **Landscape:**
+  - Live sky gradient, stars that fade with the light, and sun and moon arcs behind the ridges (the moon sets as the sun rises).
+  - Ridges and haze repainted only when the light changes, at most 10 times a second.
+  - Dandelion seeds by day, fireflies at night; red lanterns unchanged.
+  - Crickets only at night.
+- **Ocean:** light rays by day. At night the water darkens, the moon leaves a faint surface shimmer, plankton glows and names get a bioluminescent glow.
+- **Control:** a 24 h scrubber, "play day" (a full day in about a minute, then back to live) and "live". Shown only in landscape and ocean; hidden with reduced motion.
+- **Legibility:**
+  - Names keep their dark outline at every hour: at least 6.0:1 contrast (WCAG AA needs 4.5:1).
+  - In daylight the top-left page text gets a dark backing: grey text at 4.6–5.2:1 over the top of the sky.
+- **Measured in Chrome at 1440×900:** 60 fps in landscape while playing a day, and in ocean by day and by night. No errors.
+- **Not done:**
+  - Wind does not yet rise by day (T5).
+  - Safari not checked.
+
 ## Owner decisions (2026-12-12)
 1. **Eggs:** all of them. S1–S11, O1–O10, L1–L13, C1–C5 and X1–X6. C5 needs the small server change noted above.
 2. **Interaction with names:** yes, ordinary names only. Red names are never taken, moved or covered.

@@ -52,7 +52,7 @@ export function createSparks() {
 const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
 // Canvas field (or, with prefers-reduced-motion, a static list that fades in and out).
-export function createField({ canvas, list, why, avoid = () => [] }) {
+export function createField({ canvas, list, why, avoid = () => [], tod = null }) {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const sparks = createSparks();
   const ctx = canvas.getContext('2d');
@@ -87,6 +87,7 @@ export function createField({ canvas, list, why, avoid = () => [] }) {
     const now = performance.now();
     sparks.expire(now);
     ctx.clearRect(0, 0, w, h);
+    state.tod = tod ? tod() : undefined; // time of day, for the scenes that follow it
     ctx.save();
     scene.frame(ctx, state, w, h, now);
     ctx.restore();

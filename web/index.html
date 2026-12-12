@@ -26,6 +26,14 @@
       <option value="classic">classic</option>
     </select>
   </label>
+  <!-- Time of day, for the scenes that follow it (landscape, ocean): live, scrubbed, or a day played fast. -->
+  <div class="daytime hidden" id="daytime" role="group" aria-label="time of day">
+    <label for="tod">time</label>
+    <input id="tod" type="range" min="0" max="1439" step="1" value="720">
+    <output id="todOut" for="tod">live</output>
+    <button id="todPlay" aria-pressed="false">play day</button>
+    <button id="todLive" aria-pressed="true">live</button>
+  </div>
 
   <!-- Used instead of the canvas when the visitor prefers reduced motion. -->
   <main class="lab player">
