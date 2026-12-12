@@ -5,11 +5,42 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>merkle choir</title>
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="lab.css">
 </head>
 <body>
   <header class="wordmark">
     <h1>merkle choir</h1>
-    <p>Work in progress (Phase 2). <a href="events.html">Event log</a> · <a href="lab.html">Audio sketch</a> · <a href="mock.html">Visual direction</a></p>
+    <p>TLS certificates from public Certificate Transparency logs, played as they are issued.
+      Red marks domains that look suspicious: heuristic matches, not confirmed phishing.</p>
   </header>
+  <div class="badges">
+    <span class="badge demo hidden" id="demo">DEMO: synthetic data</span>
+    <span class="badge down" id="badge" role="status">connecting…</span>
+  </div>
+
+  <main class="lab player">
+    <ol id="log" aria-live="off"></ol>
+  </main>
+
+  <section class="counters" aria-label="Counters">
+    <div class="counter"><b id="rate">0</b><span id="rateLabel">certs/s</span></div>
+    <div class="counter sus"><b id="today">0</b><span>looks suspicious today</span></div>
+  </section>
+
+  <section class="mixer controls" aria-label="Playback">
+    <button id="pause" class="hidden" aria-pressed="false">pause</button>
+    <button id="retry" class="hidden">retry now</button>
+    <a href="events.html">event log</a>
+  </section>
+
+  <div class="gate" id="gate">
+    <div>
+      <button id="listen">click to listen</button>
+      <p>Headphones recommended. Starts quiet.</p>
+    </div>
+  </div>
+
+  <script src="vendor/Tone.js"></script>
+  <script type="module" src="main.js"></script>
 </body>
 </html>

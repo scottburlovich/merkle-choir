@@ -112,3 +112,22 @@ Command: `docker compose run --rm test go test -tags stability -run Stability -t
 | both broken | `down` (parcelyard errors classed `timeout`, because torchwood's internal retries outlast the 30 s checkpoint deadline) | 503 | 200 | 0 |
 
 A source becomes `down` only after 2 minutes without a successful pass, so the feed degrades slowly by design. The browser-side fades are Phase 3.
+
+### Demo red cadence, after the Phase 3 fixture fix
+
+The fixture spaced its scripted lookalikes by counting distinct issuances, but `rate` counts entries, and about 30 % of entries are precert twins. "Every 4–6 s" therefore came out as 5.2–7.8 s, and the largest gap between `sus` items on the wire was 7.5 s in a 60 s sample. The fixture now counts entries. Two 40 s samples taken afterwards, from a browser WebSocket client, had a largest gap of 6.0 s in both (16 and 10 `sus` items). Gaps of 0 are extra random typo lookalikes landing in the same tick.
+
+## Phase 3: sound (demo, browser pane, Chromium)
+
+| Check | Result |
+|---|---|
+| First note after the click | 555 ms (target ≤ 2 s). The drone starts with the click and fades in over 2 s. |
+| First red after the click | 7.9 s in one run, before the fixture fix. With `sus` gaps now capped at 6 s, the expected worst case is about 6.5 s (target ≤ 10 s). |
+| `window.__choir` while playing | 1 loop, 1 socket, pool ≤ 8, lateness 0 ms, no console errors |
+| Pause | AudioContext `suspended`, transport `paused` |
+| Resume after 5 s paused | 5 rows in the first 3 s at normal spacing, with no burst of stale notes |
+| Server stopped while playing | Unavailable immediately. No note or row after that, pool 0, rows purged after 8 s. The badge went `reconnecting…`, then `disconnected` after 5 refused attempts (about 10 s), with the retry button. |
+| Server restarted (down ~17 s) | Reconnected on its own about 5 s after the server was healthy. Playing resumed, still 1 loop and 1 socket. |
+| Server stopped for 4 s while paused | Reconnected about 5 s later. Audio stayed `paused`, the context stayed `suspended`, pool 0. |
+
+Only the browser pane was used. It shows state, not sound, so how the fades sound is part of the owner's listening check.

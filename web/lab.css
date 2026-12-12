@@ -6,3 +6,9 @@
 .lab li:nth-child(n + 6) { opacity: 0.55; }
 .lab li:nth-child(n + 10) { opacity: 0.25; }
 .lab li.sus { color: var(--sus); text-shadow: 0 0 8px rgba(255, 77, 77, 0.6); }
+/* Phase 3 player: placeholder layout until the Phase 4 visual field. */
+.badges { position: fixed; top: 20px; right: 24px; z-index: 2; display: flex; gap: 8px; }
+.badges .badge { position: static; }
+.controls { display: flex; gap: 12px; align-items: center; }
+.controls a { color: var(--ink-dim); font: 11px var(--mono); }
+.player { top: 150px; }

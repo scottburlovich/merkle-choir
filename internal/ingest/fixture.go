@@ -86,8 +86,7 @@ type fixtureGen struct {
 	rng     *rand.Rand
 	words   []string
 	index   int64 // entries emitted
-	issued  int64 // distinct issuances generated
-	nextRed int64 // issuance number of the next scripted lookalike
+	nextRed int64 // entry index of the next scripted lookalike (entries arrive at Rate/s)
 	cur     *Cert
 	twin    *Cert // final certificate of the current precert, emitted next
 }
@@ -119,15 +118,14 @@ func (g *fixtureGen) advance() {
 }
 
 func (g *fixtureGen) issuance() Cert {
-	g.issued++
 	c := Cert{Source: g.cfg.Name, IDExact: true, CA: g.ca()}
 	for i := range c.ID {
 		c.ID[i] = byte(g.rng.UintN(256))
 	}
 	switch {
-	case g.issued >= g.nextRed:
+	case g.index >= g.nextRed:
 		c.DNSNames = []string{g.scriptedLookalike()}
-		g.nextRed = g.issued + int64(float64(g.cfg.Rate)*(4+2*g.rng.Float64()))
+		g.nextRed = g.index + int64(float64(g.cfg.Rate)*(4+2*g.rng.Float64()))
 	case g.rng.Float64() < 0.001:
 		c.DNSNames = []string{g.typoLookalike()}
 	default:

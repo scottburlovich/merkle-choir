@@ -10,14 +10,18 @@ export function createEngine(Tone) {
   const master = new Tone.Volume(-Infinity).connect(limiter);
   const reverb = new Tone.Reverb({ decay: 7, preDelay: 0.03, wet: 1 }).connect(master);
 
-  // Each layer: instrument(s) -> Channel (volume/mute/solo) -> dry to master + send to reverb.
+  // Each layer: instrument(s) -> Channel (volume/mute/solo, for the mixer) -> activity gain
+  // (fades when the CT feed is unavailable) -> dry to master + send to reverb.
   const sends = { voices: 0.35, rain: 0.25, accents: 0.6, sus: 0.45, drone: 0.5 };
   const channels = {};
+  const activity = {};
   for (const name of LAYERS) {
-    const ch = new Tone.Channel({ volume: 0 }).connect(master);
-    ch.connect(new Tone.Gain(sends[name]).connect(reverb));
-    channels[name] = ch;
+    const act = new Tone.Gain(1).connect(master);
+    act.connect(new Tone.Gain(sends[name]).connect(reverb));
+    channels[name] = new Tone.Channel({ volume: 0 }).connect(act);
+    activity[name] = act.gain;
   }
+  let active = true;
 
   // --- voices: one instrument per CA family ---
   const marimba = new Tone.PolySynth({
@@ -156,9 +160,31 @@ export function createEngine(Tone) {
       master.volume.rampTo(MASTER_DB, 0.5);
     },
 
+    // Certificate-driven activity lost: voices, rain, accents and sus fade over 3 s; the drone holds
+    // 10 s, then fades out by 15 s. Regained: the drone fades in first, then the layers.
+    setActive(on) {
+      if (on === active) return;
+      active = on;
+      const t = Tone.now();
+      for (const name of LAYERS) {
+        const g = activity[name];
+        g.cancelAndHoldAtTime(t);
+        const held = g.getValueAtTime(t);
+        if (name === 'drone') {
+          if (on) g.linearRampToValueAtTime(1, t + 3);
+          else g.setValueAtTime(held, t + 10).linearRampToValueAtTime(0, t + 15);
+        } else if (on) {
+          g.setValueAtTime(held, t + 1.5).linearRampToValueAtTime(1, t + 4.5);
+        } else {
+          g.linearRampToValueAtTime(0, t + 3);
+        }
+      }
+      if (!on) dropProbability = 0;
+    },
+
     // rate: smoothed issuances per second -> drops per tick probability.
     setRainRate(rate) {
-      dropProbability = Math.min(0.9, rate / 800);
+      dropProbability = active ? Math.min(0.9, rate / 800) : 0;
     },
 
     playNote(ca, midi, velocity, time) {
