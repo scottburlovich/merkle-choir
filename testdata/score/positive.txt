@@ -1,0 +1,15 @@
+# Constructed lookalikes on reserved names. Each must be flagged by config.yaml scoring.
+# Format: name <TAB> expected reason substrings separated by " | "
+paypa1-login.example	paypal | keyword login
+paypal-verify-account.example	brand paypal | keyword verify
+secure-paypal.com.evil.example	brand paypal | keyword secure
+pаypal.example	looks like paypal | mixed scripts
+xn--pple-43d.test	looks like apple | mixed scripts
+сһаѕе.test	looks like chase
+rnicrosoft-login.example	looks like microsoft | keyword login
+micros0ft-office365-update.test	microsoft | keyword update
+coinbase-wallet-support.example	brand coinbase | keyword wallet
+amazon-account-unlock.example	brand amazon | keyword account
+netf1ix-billing.example	looks like netflix | keyword billing
+docusign-invoice.example	brand docusign | keyword invoice
+wellsfarg0-secure.test	wellsfargo | keyword secure

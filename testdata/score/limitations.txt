@@ -1,0 +1,8 @@
+# Known heuristic limitations, published in docs/scoring.md.
+# Format: name <TAB> expected outcome (flag|noflag) <TAB> explanation
+appleid-verify.example	noflag	"appleid" is 2 edits from "apple" and brands under 6 letters are not substring-matched, so only the keyword scores.
+a.b.c.d.wallet-update.top	noflag	Without a brand signal, keywords (max 2) + risky TLD + structure total 4, below the threshold of 5.
+login.paypal.example	noflag	A registrable domain named exactly after a brand is treated as brand-owned (ccTLD rule), so this squat gets no brand signal.
+paypalsecure-login.example	flag	"paypalsecure" contains the brand and the keyword rule needs an exact token, so the brand plus "login" is what flags it, not "secure".
+chase-steam.example	noflag	Two brands score once (the strongest), and with no other signal the total stays at 4.
+аррӏе.test	noflag	Unicode 16 confusables map Cyrillic palochka (U+04CF) to "i", so this all-Cyrillic spelling skeletons to "appie", not "apple".

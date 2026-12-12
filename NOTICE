@@ -1,0 +1,19 @@
+merkle-choir
+Copyright (c) 2026 Scott Burlovich. Licensed under the MIT License (see LICENSE).
+
+This software includes third-party material:
+
+1. internal/score/confusables.txt (Unicode Security Mechanisms, UTS #39, version 16.0.0)
+   © 2024 Unicode®, Inc. Unicode and the Unicode Logo are registered trademarks of
+   Unicode, Inc. in the U.S. and other countries.
+   Distributed under the Unicode License v3: https://www.unicode.org/license.txt
+   Terms of use: https://www.unicode.org/terms_of_use.html
+
+2. Tone.js 15.1.22 (bundled into the web frontend at build time as web/vendor/Tone.js)
+   MIT License, Copyright (c) 2014-2020 Yotam Mann.
+   Licences of code bundled inside Tone.js ship alongside it as web/vendor/Tone.js.LICENSE.txt.
+
+Go module dependencies (filippo.io/sunlight, filippo.io/torchwood,
+github.com/google/certificate-transparency-go, golang.org/x/*, go.yaml.in/yaml/v3)
+are compiled into the binary under their own licences (BSD-3-Clause, ISC, Apache-2.0
+and MIT); see each module's LICENSE file.

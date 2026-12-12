@@ -1,0 +1,113 @@
+# merkle-choir configuration (live mode).
+# Logs are sharded by certificate expiry and rotate: see docs/operations.md.
+
+userAgent: "merkle-choir/0.1 (+https://github.com/scottburlovich/merkle-choir)"
+
+ingest:
+  maxLag: 8192        # entries; beyond this a source jumps forward (skippedCatchup). Must exceed one CDN checkpoint refresh step (~15 s x ~260/s on willow).
+  pollInterval: 2s
+  channelSize: 4096
+
+dedupe:
+  window: 10m
+  maxPerGen: 250000
+
+# Candidate logs from the Chrome log list v100.1 (2026-12-11). Keys are base64 DER SPKI.
+# `enabled` selects the defaults; `-print -all` measures every candidate.
+logs:
+  - name: willow2027h1
+    operator: Let's Encrypt
+    type: static
+    url: https://mon.willow.ct.letsencrypt.org/2027h1/
+    key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEzsMKtojO0BVB4t59lVyAhxtqObVA+wId5BpJGA8pZrw5GTjzuhpvLu/heQGi0hHCeislkDe34N/2D0SwEUBE0w==
+    expiryEnd: 2027-06-17
+    enabled: false
+  - name: sycamore2027h1
+    operator: Let's Encrypt
+    type: static
+    url: https://mon.sycamore.ct.letsencrypt.org/2027h1/
+    key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEWrGdYyZYB7teCS4K/oKIsbV0yVBSgjlOwO22OOCoA6Y252QhFzC8Wg7oVXVKqfkWaSaM/n+3pfCBf4BAkpdx8g==
+    expiryEnd: 2027-06-18
+    enabled: false
+  - name: parcelyard2027h1
+    operator: Google
+    type: static
+    url: https://storage.googleapis.com/parcelyard2027h1.prod.certificate.transparency.goog/
+    key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEX7i7gYwmBxpiLXAlM/VLk4BFzspJRmZA86iReO7NVRlwGL1KWb/Dv5DRXJNBZd+9uREkNUTee5yBy2dRdRGa0w==
+    expiryEnd: 2027-07-01
+    enabled: true    # default: freshest Static CT log measured (docs/measurements.md)
+  - name: wyvern2027h1
+    operator: DigiCert
+    type: rfc6962
+    url: https://wyvern.ct.digicert.com/2027h1/
+    key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEastxYj1mntGuyv74k4f+yaIx+ZEzlSJ+iVTYWlw8SpSKJ4TfxYWuBhnETlhpyG/5seJn0mOSnVgXsZ1JRflI7g==
+    expiryEnd: 2027-07-01
+    enabled: true    # default: RFC 6962, largest unique contribution measured
+  - name: elephant2027h1
+    operator: Sectigo
+    type: rfc6962
+    url: https://elephant2027h1.ct.sectigo.com/
+    key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE4fu36JygUwaaVO+ddWJ97FJZlA5SjPLmT+RHwg0pavkIrbT1b5LNQrsaEw0CoGraf7BkzKZf7PC8gYAScw2woA==
+    expiryEnd: 2027-07-01
+    enabled: false
+  - name: nimbus2027
+    operator: Cloudflare
+    type: rfc6962
+    url: https://ct.cloudflare.com/logs/nimbus2027/
+    key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEYjd/jE0EoAhNBbfcNhrTb7F0x10KZK8r2SDjx1GdjJ75hJrHx2OCQ+BXRjXi+czoREN1u0j9cWl8d6OoPMPogQ==
+    expiryEnd: 2028-01-01
+    enabled: false
+
+# Issuer Organization substring -> CA key (first match wins; anything else is "other").
+cas:
+  - { match: "Let's Encrypt", key: letsencrypt }
+  - { match: "Google Trust Services", key: google }
+  - { match: "DigiCert", key: digicert }
+  - { match: "Sectigo", key: sectigo }
+
+scoring:
+  threshold: 5
+  weights: { brand: 4, homograph: 5, mixedScript: 2, keyword: 1, tld: 1, structure: 1 }
+  brands:
+    - { name: paypal, domains: [paypal.com, paypal.me, paypalobjects.com, paypal-community.com] }
+    - { name: apple, domains: [apple.com, icloud.com, apple.news, applecard.com] }
+    - { name: icloud, domains: [icloud.com, apple.com] }
+    - { name: microsoft, domains: [microsoft.com, microsoftonline.com, live.com, office.com, azure.com, windows.net, microsoft365.com, microsoft-int.com] }
+    - { name: office365, domains: [office.com, microsoft.com] }
+    - { name: outlook, domains: [outlook.com, live.com, office.com, microsoft.com] }
+    - { name: google, domains: [google.com, googleapis.com, googleusercontent.com, gstatic.com, google.dev, goog] }
+    - { name: amazon, domains: [amazon.com, amazonaws.com, amazonaws.com.cn, amazonwebservices.com.cn, amazonwebservices.eu, amazon.dev, a2z.com] }
+    - { name: netflix, domains: [netflix.com, netflix.net, nflxvideo.net] }
+    - { name: facebook, domains: [facebook.com, fb.com, facebook.net, meta.com] }
+    - { name: instagram, domains: [instagram.com] }
+    - { name: whatsapp, domains: [whatsapp.com, whatsapp.net] }
+    - { name: linkedin, domains: [linkedin.com, licdn.com] }
+    - { name: coinbase, domains: [coinbase.com, cb.com] }
+    - { name: binance, domains: [binance.com, binance.us] }
+    - { name: metamask, domains: [metamask.io] }
+    - { name: ledger, domains: [ledger.com] }
+    - { name: chase, domains: [chase.com, jpmorganchase.com] }
+    - { name: wellsfargo, domains: [wellsfargo.com, wf.com] }
+    - { name: bankofamerica, domains: [bankofamerica.com, bofa.com] }
+    - { name: citibank, domains: [citibank.com, citi.com] }
+    - { name: hsbc, domains: [hsbc.com, hsbc.co.uk] }
+    - { name: barclays, domains: [barclays.com, barclays.co.uk] }
+    - { name: americanexpress, domains: [americanexpress.com, aexp.com] }
+    - { name: docusign, domains: [docusign.com, docusign.net] }
+    - { name: dropbox, domains: [dropbox.com, dropboxusercontent.com] }
+    - { name: adobe, domains: [adobe.com, adobe.io] }
+    - { name: steam, domains: [steampowered.com, steamcommunity.com] }
+    - { name: roblox, domains: [roblox.com] }
+    - { name: ebay, domains: [ebay.com] }
+    - { name: walmart, domains: [walmart.com] }
+    - { name: fedex, domains: [fedex.com] }
+    - { name: usps, domains: [usps.com] }
+    - { name: dhl, domains: [dhl.com, dhl.de] }
+    - { name: irs, domains: [irs.gov] }
+  allowlist: []
+  # Common words one edit away from a brand.
+  ignoreTokens: [apply, apples, ample, phase, chaise, chasse, chased, chaser, chaste, stream, steamy, steak, steal, stem, team, leger, ledge, ledgers, adobo, abode, amazin, amazing, fedx, cloud]
+  keywords: [login, signin, logon, verify, verification, secure, security, account, accounts, update, wallet, password, auth, authenticate, confirm, billing, support, recovery, unlock, invoice, suspended, unusual]
+  riskyTLDs: [top, xyz, icu, buzz, cfd, sbs, rest, click, live, online, site, shop, support, cyou, lol, mom, quest]
+  sensitiveTLDs: [gov, mil, bank, insurance]
+  sensitiveLabels: [gov, govt, gouv, gob, gv, mil]

@@ -18,10 +18,27 @@ import (
 func main() {
 	addr := flag.String("addr", ":8080", "listen address")
 	healthcheck := flag.Bool("healthcheck", false, "probe the local /healthz and exit (for container healthchecks)")
+	configPath := flag.String("config", "/config.yaml", "configuration file")
+	printMode := flag.Bool("print", false, "tracer: tail the logs, print flagged names and a Markdown report, then exit")
+	all := flag.Bool("all", false, "with -print: include logs that are disabled in the config")
+	duration := flag.Duration("duration", 10*time.Minute, "with -print: how long to run")
+	verbose := flag.Bool("v", false, "with -print: print every issuance")
 	flag.Parse()
 
 	if *healthcheck {
 		os.Exit(probe(*addr))
+	}
+	if *printMode {
+		cfg, err := loadConfig(*configPath)
+		if err != nil {
+			log.Fatal(err)
+		}
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		if err := runPrint(ctx, cfg, *all, *duration, *verbose, os.Stdout); err != nil {
+			log.Fatal(err)
+		}
+		return
 	}
 
 	srv := &http.Server{Addr: *addr, Handler: newHandler(), ReadHeaderTimeout: 5 * time.Second}
