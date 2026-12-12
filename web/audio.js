@@ -63,6 +63,12 @@ export function createEngine(Tone) {
   const padFilter = new Tone.Filter(2500, 'lowpass').connect(padLevel);
   const padLow = sampled(Tone, 'cellos', padFilter, { attack: 0.9, release: 1.8, pan: -0.25 });
   const padHigh = sampled(Tone, 'violins', padFilter, { attack: 1.2, release: 1.8, pan: 0.25 });
+  // --- easter eggs (G7): short, quiet, in the key of the chord playing; on the accents layer so the
+  // mixer mutes them with the accents.
+  const eggChimes = sampled(Tone, 'handchimes', new Tone.Filter(5000, 'lowpass').connect(channels.accents), { volume: -22, release: 2 });
+  const eggVibes = sampled(Tone, 'vibes', new Tone.PingPongDelay({ delayTime: '8n', feedback: 0.35, wet: 0.4 }).connect(channels.accents), { volume: -20, release: 1.5 });
+  const eggCello = sampled(Tone, 'cellos', new Tone.Filter(700, 'lowpass').connect(channels.accents), { volume: -14, attack: 1.2, release: 3 });
+
   let chord = CHORDS.D; // the chord the rhythm section is on, kept by beat()
 
   // --- kits ---
@@ -202,6 +208,34 @@ export function createEngine(Tone) {
     // midi: a chord tone from the scheduler (the lab page sends none).
     playAccent(kind, time, midi = 62) {
       if (kit) kit.accent(kind, time, midi);
+    },
+
+    // An easter egg's signature. kind: ufo | beam | star | whale | merkle.
+    playEgg(kind, detail = {}, time = Tone.now() + 0.05) {
+      const [root, third, fifth] = chord;
+      const up = (m, n) => hz(m + 12 * n);
+      if (kind === 'ufo') {
+        const motif = [fifth, root + 12, third];
+        const once = (t0) => motif.forEach((m, i) => eggVibes.triggerAttackRelease(up(m, 1), '8n', t0 + i * 0.2, 0.35));
+        once(time);
+        if (detail.pair) once(time + 0.9);
+      } else if (kind === 'beam') {
+        eggChimes.triggerAttackRelease(up(root, 2), '2n', time, 0.3);
+        eggChimes.triggerAttackRelease(up(fifth, 2), '2n', time + 0.25, 0.25);
+      } else if (kind === 'star') {
+        const fall = (t0) => [fifth, third, root].forEach((m, i) => eggChimes.triggerAttackRelease(up(m, 2), '8n', t0 + i * 0.09, 0.25));
+        fall(time);
+        if (detail.double) fall(time + 0.35);
+      } else if (kind === 'whale') {
+        const low = 36 + ((root - 36) % 12); // the chord's root in octave 2
+        eggCello.triggerAttackRelease(hz(low), 3.5, time, 0.5);
+        eggCello.triggerAttackRelease(hz(low + 7), 3, time + 2.6, 0.4);
+      } else if (kind === 'merkle') {
+        // One chime per level as the tree builds, climbing chord tones; the root rings an octave up.
+        const tones = [root, third, fifth, root + 12];
+        const m = detail.level === detail.top ? root + 12 : tones[detail.level % tones.length];
+        eggChimes.triggerAttackRelease(up(m, 1), '2n', time, detail.level === detail.top ? 0.4 : 0.28);
+      }
     },
 
     // When the n-th suspicious sound of this tick should start: on the 8th-note grid, one 8th apart.

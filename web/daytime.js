@@ -1,39 +1,70 @@
 // Time of day for the landscape and ocean scenes: plain logic, no DOM, so it runs under node --test.
-// The sun follows the visitor's local clock. No location is asked for: day length comes from the date at a
-// nominal mid latitude, so sunrise and sunset are approximate (the proposal's T2).
+// The sun follows the visitor's local clock at a rough location taken from the browser's time zone: each
+// IANA zone's principal city (zones.js, from the tz database). No IP address or location permission is
+// used. Sunrise, sunset and solar noon come from the NOAA solar equations for that place and date.
+import { LINKS, ZONES } from './zones.js';
 
-const LAT = (45 * Math.PI) / 180;
 export const PLAY_DAY_S = 60; // "play day": a whole day in about a minute
+const RAD = Math.PI / 180;
 
-// Day of year, 0-based.
+// A rough location from an IANA time zone name: { lat, lon, country, zone }. Unknown zones fall back to a
+// mid latitude and the longitude implied by the UTC offset (15 degrees an hour).
+export function locate(zone, offsetMin = new Date().getTimezoneOffset()) {
+  const name = ZONES[zone] ? zone : LINKS[zone];
+  if (name) {
+    const [lat, lon, country] = ZONES[name];
+    return { lat, lon, country, zone: name };
+  }
+  return { lat: 45, lon: (-offsetMin / 60) * 15, country: null, zone: null };
+}
+
+// Day of year, 1-based, of a local date.
 function dayOfYear(d) {
-  return Math.floor((Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) - Date.UTC(d.getFullYear(), 0, 1)) / 86400000);
+  return Math.floor((Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) - Date.UTC(d.getFullYear(), 0, 0)) / 86400000);
 }
 
-// Local sunrise and sunset in hours (0..24). Solar noon is 12:00, or 13:00 while daylight saving is on.
-export function sunTimes(d) {
-  const decl = (-23.44 * Math.PI) / 180 * Math.cos((2 * Math.PI * (dayOfYear(d) + 10)) / 365);
-  const half = (Math.acos(-Math.tan(LAT) * Math.tan(decl)) * 12) / Math.PI; // half the day length, hours
-  const jan = new Date(d.getFullYear(), 0, 1).getTimezoneOffset();
-  const jul = new Date(d.getFullYear(), 6, 1).getTimezoneOffset();
-  const noon = 12 + (d.getTimezoneOffset() < Math.max(jan, jul) ? 1 : 0);
-  return { rise: noon - half, set: noon + half };
+// Local sunrise, sunset and solar noon in clock hours for a place and date (NOAA's equations: equation of
+// time and declination from the fractional year; the sun's upper limb at the horizon, with refraction).
+// offsetMin is Date.getTimezoneOffset() for that date (UTC minus local). Near the poles: polar night
+// gives a sliver of day at noon, midnight sun a day of almost 24 hours, so the scene keeps working.
+export function sunTimes(d, loc = { lat: 45, lon: (-d.getTimezoneOffset() / 60) * 15 }, offsetMin = d.getTimezoneOffset()) {
+  const g = ((2 * Math.PI) / 365) * (dayOfYear(d) - 1);
+  const eqtime = 229.18 * (0.000075 + 0.001868 * Math.cos(g) - 0.032077 * Math.sin(g) - 0.014615 * Math.cos(2 * g) - 0.040849 * Math.sin(2 * g));
+  const decl = 0.006918 - 0.399912 * Math.cos(g) + 0.070257 * Math.sin(g) - 0.006758 * Math.cos(2 * g) + 0.000907 * Math.sin(2 * g) - 0.002697 * Math.cos(3 * g) + 0.00148 * Math.sin(3 * g);
+  const lat = loc.lat * RAD;
+  const noon = (720 - 4 * loc.lon - eqtime - offsetMin) / 60; // local clock hours
+  const cosHa = Math.cos(90.833 * RAD) / (Math.cos(lat) * Math.cos(decl)) - Math.tan(lat) * Math.tan(decl);
+  const half = cosHa >= 1 ? 0.05 : cosHa <= -1 ? 11.95 : Math.acos(cosHa) / RAD / 15; // hours
+  const wrap = (h) => ((h % 24) + 24) % 24;
+  const rise = wrap(noon - half);
+  return { rise, set: rise + 2 * half, noon: wrap(noon), polar: cosHa >= 1 ? 'night' : cosHa <= -1 ? 'day' : null };
 }
 
-// Sun elevation, normalised: 0 at sunrise and sunset, 1 at noon, -1 at midnight. `rising` is true before noon.
+// Sun elevation, normalised: 0 at sunrise and sunset, 1 at noon, -1 at midnight. `rising` is true before
+// noon. `u` is how far through the day (sunrise 0 .. sunset 1) or the night (sunset 0 .. sunrise 1) it is:
+// the sun's place on its arc by day, the moon's by night.
 export function elevation(hour, { rise, set }) {
-  const h = ((hour % 24) + 24) % 24;
-  if (h >= rise && h <= set) return { e: Math.sin((Math.PI * (h - rise)) / (set - rise)), rising: h < (rise + set) / 2 };
-  const night = 24 - (set - rise);
-  const into = (h - set + 24) % 24; // hours since sunset
-  return { e: -Math.sin((Math.PI * into) / night), rising: into > night / 2 };
+  const day = set - rise;
+  const into = (((hour - rise) % 24) + 24) % 24; // hours since sunrise
+  if (into <= day) {
+    const u = into / day;
+    return { e: Math.sin(Math.PI * u), rising: u < 0.5, u };
+  }
+  const u = (into - day) / (24 - day);
+  return { e: -Math.sin(Math.PI * u), rising: u > 0.5, u };
+}
+
+// A body's place on its arc across the sky: up from the left horizon, over the top, down to the right.
+// u: 0..1 through its time above the horizon.
+export function skyArc(u, w, horizon, height) {
+  return { x: w * (0.08 + 0.84 * u), y: horizon - Math.sin(Math.PI * u) * height };
 }
 
 // Daylight 0..1: dark until the sun is well below the horizon, full once it is a little above it.
 export const daylight = (e) => Math.min(1, Math.max(0, (e + 0.18) / 0.4));
 
 // A clock that is live, set by hand (the scrubber), or playing a day fast from a given hour.
-export function createClock(now = () => new Date(), ms = () => Date.now()) {
+export function createClock(now = () => new Date(), ms = () => Date.now(), loc = null) {
   let mode = 'live';
   let manual = 12;
   let from = 0;
@@ -70,8 +101,12 @@ export function createClock(now = () => new Date(), ms = () => Date.now()) {
     live() {
       mode = 'live';
     },
+    get location() {
+      return loc;
+    },
     sun() {
-      return sunTimes(now());
+      const d = now();
+      return sunTimes(d, loc ?? undefined, d.getTimezoneOffset());
     },
   };
 }

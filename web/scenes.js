@@ -7,7 +7,7 @@
 // mark(ctx, state, spark, x, y, alpha, color, now), onSpark?(state, spark, w, h, now) }
 // The scene decides how names arrive and move; the field keeps them apart and out of the UI.
 
-import { daylight, mix, palette } from './daytime.js';
+import { daylight, mix, palette, skyArc } from './daytime.js';
 
 const TAU = Math.PI * 2;
 
@@ -302,11 +302,14 @@ const landscape = {
       ctx.drawImage(st.stars, 0, 0, w, h);
       for (const t of st.twinkles) sprite(ctx, '#ffffff', 3, t.x, t.y, pal.stars * (0.2 + 0.6 * (0.5 + 0.5 * Math.sin(now * t.v + t.p)) ** 2));
     }
-    // Sun by day, moon by night, each on an arc from left (rising) to right (setting), behind the ridges.
+    // Sun by day, moon by night, each on an arc from the left horizon over the top to the right, by how far
+    // through the day (or night) it is; they rise and set behind the ridges.
     const horizon = h * 0.62;
-    const arc = (e, rising) => ({ x: w * (rising ? 0.1 + 0.4 * e : 0.9 - 0.4 * e), y: horizon - e * h * 0.5 });
+    const isDay = tod.e >= 0;
+    const sunU = isDay ? tod.u : tod.u < 0.5 ? 1 + tod.u * 0.1 : -(1 - tod.u) * 0.1; // just below either horizon
+    const moonU = isDay ? (tod.u < 0.5 ? 1 + tod.u * 0.1 : -(1 - tod.u) * 0.1) : tod.u;
     if (tod.e > -0.12) {
-      const { x, y } = arc(Math.max(0, tod.e), tod.rising);
+      const { x, y } = skyArc(sunU, w, horizon, h * 0.5);
       const low = 1 - Math.min(1, Math.max(0, tod.e) / 0.25);
       sprite(ctx, mix('#fff1c4', '#ffb070', low), 120, x, y, 0.5);
       ctx.globalAlpha = 1;
@@ -316,7 +319,7 @@ const landscape = {
       ctx.fill();
     }
     if (tod.e < 0.12) {
-      const { x, y } = arc(Math.max(0, -tod.e), !tod.rising);
+      const { x, y } = skyArc(moonU, w, horizon, h * 0.5);
       const a = 1 - (tod.day ?? 0);
       sprite(ctx, '#cdbfe8', 150, x, y, 0.6 * a);
       ctx.globalAlpha = a;
@@ -379,7 +382,7 @@ const landscape = {
   },
 };
 
-const DUSK = { e: -0.12, rising: false, day: daylight(-0.12) }; // without a clock: the original look
+const DUSK = { e: -0.12, rising: false, u: 0.04, day: daylight(-0.12) }; // without a clock: the original look
 
 function paintRidges(st, pal, w, h) {
   const g = st.fg;

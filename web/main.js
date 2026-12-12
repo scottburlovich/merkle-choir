@@ -5,7 +5,9 @@ import { createScheduler } from './sched.js';
 import { GROOVES, harmonyAt, intensityOf } from './beat.js';
 import { createApp } from './app.js';
 import { createField, truncate } from './visuals.js';
-import { createClock, daylight, elevation } from './daytime.js';
+import { createClock, daylight, elevation, locate } from './daytime.js';
+import { MAIN, createEggTimer, createEggs, secretWord } from './eggs.js';
+import { glow } from './scenes.js';
 
 const Tone = window.Tone;
 const $ = (id) => document.getElementById(id);
@@ -20,13 +22,16 @@ const avoid = () =>
     .filter((r) => r.width && r.height)
     .map((r) => ({ x: r.left, y: r.top, w: r.width, h: r.height }));
 // Time of day: the visitor's clock, or the scrubber / "play day" override.
-const clock = createClock();
+// A rough location from the browser's time zone (its principal city): no IP or location permission.
+const where = locate(Intl.DateTimeFormat().resolvedOptions().timeZone);
+const clock = createClock(undefined, undefined, where);
 const tod = () => {
   const hour = clock.hour();
   const el = elevation(hour, clock.sun());
   return { ...el, day: daylight(el.e), hour };
 };
-const field = createField({ canvas: $('field'), list: $('log'), why: $('why'), avoid, tod });
+const eggs = createEggs({ glowSprite: glow, sound: (kind, detail) => engine?.playEgg(kind, detail) });
+const field = createField({ canvas: $('field'), list: $('log'), why: $('why'), avoid, tod, eggs });
 
 // Scene picker; the choice is remembered on this browser only.
 function savedScene() {
@@ -75,6 +80,34 @@ $('todLive').addEventListener('click', () => {
   showTime();
 });
 setInterval(showTime, 250);
+
+// Easter eggs (docs/easter-eggs.md): rare, only while the music plays and the page is in view. A
+// shooting star waits for the night.
+const eggTimer = createEggTimer();
+const playEgg = (kind, rare = false) => field.egg(kind ?? MAIN[field.scene], rare);
+setInterval(() => {
+  if (lastState?.audio !== 'playing' || document.hidden || field.reduced) return;
+  const now = performance.now();
+  eggTimer.start(now);
+  if (!eggTimer.due(now)) return;
+  const kind = MAIN[field.scene];
+  if (field.eggActive || (kind === 'star' && tod().day > 0.25) || !playEgg(kind, eggTimer.rare())) eggTimer.retry(now);
+  else eggTimer.done(now);
+}, 1000);
+
+// Secret words (X1): typing a scene's word goes there and plays its egg.
+let typed = '';
+document.addEventListener('keydown', (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey || e.key.length !== 1 || e.target.closest?.('input, select, textarea')) return;
+  typed = (typed + e.key.toLowerCase()).slice(-12);
+  const scene = secretWord(typed);
+  if (!scene) return;
+  typed = '';
+  if (field.scene !== scene) {
+    $('scene').value = setScene(scene);
+    setTimeout(() => playEgg(), 1500); // after the scene's first names arrive
+  } else playEgg();
+});
 $('scene').value = setScene(savedScene());
 $('scene').addEventListener('change', (e) => {
   e.target.value = setScene(e.target.value);
@@ -270,6 +303,8 @@ window.__choir = {
   get spectrum() { return engine ? engine.spectrum() : null; },
   get engine() { return engine; }, // for level checks from the console
   get clock() { return clock; },
+  get where() { return where; },
+  egg: (kind, rare) => playEgg(kind, rare), // show an egg now, for review (G5)
   get sockets() { return app.sockets(); },
   get loops() { return loops; },
   get lateness() { return Math.round(lateness * 1000); }, // ms

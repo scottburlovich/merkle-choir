@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PLAY_DAY_S, createClock, daylight, elevation, mix, palette, sunTimes } from '../daytime.js';
+import { PLAY_DAY_S, createClock, daylight, elevation, locate, mix, palette, skyArc, sunTimes } from '../daytime.js';
 
 test('sunrise and sunset are plausible through the year, longest in June', () => {
   const june = sunTimes(new Date(2026, 5, 21));
@@ -77,4 +77,68 @@ test('sunset colours stay warm but never red (red is the suspicious signal)', ()
       assert.ok(!(r > 180 && g < 0.55 * r), `${c} at ${e.toFixed(2)} reads as red`);
     }
   }
+});
+
+test('the sun moves on an arc, not two straight lines: a quarter of the way it is already 70% up', () => {
+  const w = 1000;
+  const at = (u) => skyArc(u, w, 600, 400);
+  assert.equal(at(0).y, 600);
+  assert.ok(Math.abs(at(1).y - 600) < 1e-9);
+  assert.equal(at(0.5).y, 200);
+  assert.ok(Math.abs(600 - at(0.25).y - 400 * Math.SQRT1_2) < 1e-9, 'a straight line would be 50% up');
+  assert.ok(Math.abs(at(0.25).y - at(0.75).y) < 1e-9, 'symmetric');
+  for (let u = 0.01; u <= 1; u += 0.01) assert.ok(at(u).x > at(u - 0.01).x, 'always moving right');
+});
+
+test('elevation gives the fraction of the day, or of the night, that has passed', () => {
+  const sun = { rise: 6, set: 18 };
+  assert.equal(elevation(6, sun).u, 0);
+  assert.equal(elevation(12, sun).u, 0.5);
+  assert.equal(elevation(0, sun).u, 0.5, 'midnight is halfway through the night');
+  assert.ok(elevation(5.9, sun).u > 0.99);
+});
+
+// Expected times are the usual published sunrise and sunset for these places and dates, to the minute,
+// written in by hand (not fetched); the tolerance is 6 minutes.
+const hm = (h) => `${Math.floor(h)}:${String(Math.round((h % 1) * 60)).padStart(2, '0')}`;
+const near = (got, h, m, tol = 6 / 60) => assert.ok(Math.abs(got - (h + m / 60)) <= tol, `got ${hm(got)}, want ${h}:${m}`);
+
+test('sun times match published values for real places', () => {
+  const toronto = sunTimes(new Date(2026, 5, 21), { lat: 43.65, lon: -79.38 }, 240); // EDT
+  near(toronto.rise, 5, 36);
+  near(toronto.set, 21, 3);
+  near(toronto.noon, 13, 19);
+  const sydney = sunTimes(new Date(2026, 11, 21), { lat: -33.87, lon: 151.22 }, -660); // AEDT
+  near(sydney.rise, 5, 41);
+  near(sydney.set, 20, 5);
+  const london = sunTimes(new Date(2026, 11, 21), { lat: 51.51, lon: -0.13 }, 0);
+  near(london.rise, 8, 4);
+  near(london.set, 15, 54);
+});
+
+test('near the poles: polar night is a sliver of day, midnight sun is nearly all day', () => {
+  const tromso = { lat: 69.65, lon: 18.96 };
+  const dec = sunTimes(new Date(2026, 11, 21), tromso, -60);
+  assert.equal(dec.polar, 'night');
+  assert.ok(dec.set - dec.rise < 0.2);
+  const jun = sunTimes(new Date(2026, 5, 21), tromso, -120);
+  assert.equal(jun.polar, 'day');
+  assert.ok(jun.set - jun.rise > 23.8);
+  for (const s of [dec, jun]) for (let h = 0; h < 24; h += 0.5) assert.ok(Number.isFinite(elevation(h, s).e));
+});
+
+test('elevation still works when sunset falls after midnight on the clock', () => {
+  const sun = { rise: 22, set: 34 }; // a day from 22:00 to 10:00 the next morning
+  assert.ok(Math.abs(elevation(4, sun).e - 1) < 1e-9, 'noon at 04:00');
+  assert.ok(elevation(16, sun).e < -0.99, 'midnight at 16:00');
+});
+
+test('a rough location comes from the time zone, including old link names', () => {
+  assert.deepEqual(locate('America/Toronto'), { lat: 43.65, lon: -79.38, country: 'CA', zone: 'America/Toronto' });
+  assert.equal(locate('US/Eastern').zone, 'America/New_York');
+  assert.equal(locate('Asia/Calcutta').zone, 'Asia/Kolkata');
+  assert.ok(locate('Australia/Sydney').lat < 0, 'southern hemisphere');
+  const unknown = locate('Mars/Base', 300);
+  assert.equal(unknown.zone, null);
+  assert.equal(unknown.lon, -75);
 });

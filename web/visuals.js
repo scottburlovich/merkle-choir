@@ -52,7 +52,7 @@ export function createSparks() {
 const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
 // Canvas field (or, with prefers-reduced-motion, a static list that fades in and out).
-export function createField({ canvas, list, why, avoid = () => [], tod = null }) {
+export function createField({ canvas, list, why, avoid = () => [], tod = null, eggs = null }) {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const sparks = createSparks();
   const ctx = canvas.getContext('2d');
@@ -91,14 +91,25 @@ export function createField({ canvas, list, why, avoid = () => [], tod = null })
     ctx.save();
     scene.frame(ctx, state, w, h, now);
     ctx.restore();
+    eggs?.draw(ctx, w, h, now, state.tod); // over the background, under every name
+    ctx.globalAlpha = 1;
     ctx.textBaseline = 'top';
     ctx.lineJoin = 'round';
     for (const s of sparks.all()) {
+      if (s.gone) continue; // taken by an egg
       const age = now - s.born;
       const life = age / SPARK_MS;
-      const q = scene.path(s.p, life, now);
-      const sc = q.scale ?? 1;
-      const alpha = Math.min(1, age / 150) * (1 - life) ** 2.2 * (q.a ?? 1); // older names recede quickly
+      const q = { ...scene.path(s.p, life, now) };
+      let sc = q.scale ?? 1;
+      let alpha = Math.min(1, age / 150) * (1 - life) ** 2.2 * (q.a ?? 1); // older names recede quickly
+      if (s.lift) {
+        // Being beamed up: rise into the saucer, shrinking and fading.
+        const k = s.lift.k * s.lift.k;
+        q.x += (s.lift.x - (s.tw * sc * (1 - k)) / 2 - q.x) * k;
+        q.y += (s.lift.y - q.y) * k;
+        sc *= 1 - 0.6 * k;
+        alpha *= 1 - s.lift.k;
+      }
       const text = truncate(s.item.d);
       const color = s.kind === 'sus' ? red : colors[s.item.ca] || colors.other;
       ctx.save();
@@ -132,7 +143,7 @@ export function createField({ canvas, list, why, avoid = () => [], tod = null })
       s.box = { x: q.x, y: q.y, w: s.tw * sc, h: ROW_PX * sc };
     }
     ctx.globalAlpha = 1;
-    if (scene.animated || sparks.size) kick();
+    if (scene.animated || sparks.size || eggs?.active) kick();
   }
 
   // A name's box at a point in its life, following the scene's path.
@@ -264,8 +275,20 @@ export function createField({ canvas, list, why, avoid = () => [], tod = null })
     get scene() {
       return scene.label;
     },
+    // Start an easter egg now (eggs.js); false if it can't run (reduced motion, one already running,
+    // or too few names for a Merkle tree).
+    egg(kind, rare = false) {
+      if (reduced || !state || !eggs) return false;
+      const ok = eggs.play(kind, performance.now(), w, h, { sparks: sparks.all(), rare });
+      kick();
+      return ok;
+    },
+    get eggActive() {
+      return Boolean(eggs?.active);
+    },
     // Switch the scene; live names stay where they are.
     setScene(name) {
+      eggs?.clear();
       scene = SCENES[name] || SCENES[DEFAULT_SCENE];
       sparks.clear(); // paths belong to the scene that placed them
       if (!reduced && w && h) state = scene.build(w, h);

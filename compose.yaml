@@ -49,6 +49,12 @@ services:
     working_dir: /src/web
     command: ["node", "--test", "test/"]
 
+  zones:
+    profiles: [tools]
+    build: tools/zones
+    volumes:
+      - ./tools/zones:/tools:ro
+      - ./web:/out
   samples:
     profiles: [tools]
     build: { context: tools/samples }
