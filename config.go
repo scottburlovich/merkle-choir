@@ -15,8 +15,19 @@ import (
 )
 
 type Config struct {
+	Mode      string `yaml:"mode"` // live (default) | demo
 	UserAgent string `yaml:"userAgent"`
-	Ingest    struct {
+	Fixture   struct {
+		Seed uint64 `yaml:"seed"`
+		Rate int    `yaml:"rate"`
+	} `yaml:"fixture"`
+	Stream struct {
+		MaxEventAge    time.Duration `yaml:"maxEventAge"`
+		MaxClients     int           `yaml:"maxClients"`
+		MaxPerIP       int           `yaml:"maxPerIP"`
+		AllowedOrigins []string      `yaml:"allowedOrigins"`
+	} `yaml:"stream"`
+	Ingest struct {
 		MaxLag       int64         `yaml:"maxLag"`
 		PollInterval time.Duration `yaml:"pollInterval"`
 		ChannelSize  int           `yaml:"channelSize"`
@@ -52,6 +63,19 @@ func loadConfig(path string) (*Config, error) {
 	if c.Ingest.ChannelSize <= 0 {
 		c.Ingest.ChannelSize = 4096
 	}
+	switch c.Mode {
+	case "":
+		c.Mode = "live"
+	case "live", "demo":
+	default:
+		return nil, fmt.Errorf("%s: mode must be live or demo", path)
+	}
+	if c.Stream.MaxEventAge <= 0 {
+		c.Stream.MaxEventAge = 120 * time.Second
+	}
+	if c.Stream.MaxClients <= 0 {
+		c.Stream.MaxClients = 150
+	}
 	if c.Dedupe.Window <= 0 || c.Dedupe.MaxPerGen <= 0 {
 		return nil, fmt.Errorf("%s: dedupe.window and dedupe.maxPerGen are required", path)
 	}
@@ -60,6 +84,17 @@ func loadConfig(path string) (*Config, error) {
 
 // buildSources constructs the configured log sources (all of them with all=true).
 func (c *Config) buildSources(all bool) ([]ingest.Source, error) {
+	if c.Mode == "demo" {
+		var brands []string
+		for _, b := range c.Scoring.Brands {
+			brands = append(brands, b.Name)
+		}
+		f, err := ingest.NewFixture(ingest.FixtureConfig{Name: "demo", Seed: c.Fixture.Seed, Rate: c.Fixture.Rate, Brands: brands})
+		if err != nil {
+			return nil, err
+		}
+		return []ingest.Source{f}, nil
+	}
 	var out []ingest.Source
 	for _, l := range c.Logs {
 		if !l.Enabled && !all {

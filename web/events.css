@@ -1,0 +1,9 @@
+.events { max-width: 980px; margin: 2rem auto; padding: 0 1rem; font: 14px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; color: #c9d1e0; }
+.events h1 { font: 600 1.2rem system-ui, sans-serif; display: flex; gap: .75rem; align-items: center; }
+.events .hint { color: #8f98ab; }
+.events ol { list-style: none; padding: 0; }
+.events li { border-top: 1px solid #1b2333; padding: .35rem 0; }
+.events .sus { color: var(--sus); }
+.events .acc { color: #d9bb8f; }
+.events .t { color: #59627a; margin-right: .5rem; }
+.events .counters { position: static; margin: .5rem 0 1rem; }

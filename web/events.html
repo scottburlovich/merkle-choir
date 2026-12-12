@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>merkle-choir · event log</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="events.css">
+</head>
+<body>
+<main class="events">
+  <h1>Event log <span id="badge" class="badge">connecting…</span></h1>
+  <p class="hint">Raw v2 events from <code>/ws</code>, newest first. Developer page; the player arrives in Phase 3.
+     Domains marked <em>looks suspicious</em> are heuristic matches, not verdicts.</p>
+  <p id="stats" class="counters"></p>
+  <ol id="log" aria-live="off"></ol>
+</main>
+<script type="module" src="events.js"></script>
+</body>
+</html>

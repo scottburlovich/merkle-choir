@@ -1,0 +1,35 @@
+# merkle-choir demo mode: a deterministic synthetic feed, no network.
+# Every name is reserved (RFC 2606 / RFC 6761). Brands below are fictional and
+# exist only here, so the red domains imitate no real organisation.
+mode: demo
+
+fixture:
+  seed: 20261212
+  rate: 200           # issuances per second (about 30% are also emitted a second time)
+
+dedupe:
+  window: 10m
+  maxPerGen: 250000
+
+stream:
+  maxEventAge: 120s
+  maxClients: 150
+  maxPerIP: 8
+  allowedOrigins: []  # empty = same origin only
+
+ingest:
+  channelSize: 4096
+
+scoring:
+  threshold: 5
+  weights: { brand: 4, homograph: 5, mixedScript: 2, keyword: 1, tld: 1, structure: 1 }
+  brands:
+    - { name: acmebank, domains: [acmebank.example] }
+    - { name: globexpay, domains: [globexpay.example] }
+  allowlist: []
+  # Common words one edit away from a brand.
+  ignoreTokens: [apply, apples, ample, phase, chaise, chasse, chased, chaser, chaste, stream, steamy, steak, steal, stem, team, leger, ledge, ledgers, adobo, abode, amazin, amazing, fedx, cloud]
+  keywords: [login, signin, logon, verify, verification, secure, security, account, accounts, update, wallet, password, auth, authenticate, confirm, billing, support, recovery, unlock, invoice, suspended, unusual]
+  riskyTLDs: [top, xyz, icu, buzz, cfd, sbs, rest, click, live, online, site, shop, support, cyou, lol, mom, quest]
+  sensitiveTLDs: [gov, mil, bank, insurance]
+  sensitiveLabels: [gov, govt, gouv, gob, gv, mil]

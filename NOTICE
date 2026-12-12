@@ -14,6 +14,7 @@ This software includes third-party material:
    Licences of code bundled inside Tone.js ship alongside it as web/vendor/Tone.js.LICENSE.txt.
 
 Go module dependencies (filippo.io/sunlight, filippo.io/torchwood,
-github.com/google/certificate-transparency-go, golang.org/x/*, go.yaml.in/yaml/v3)
+github.com/google/certificate-transparency-go, github.com/coder/websocket,
+golang.org/x/*, go.yaml.in/yaml/v3)
 are compiled into the binary under their own licences (BSD-3-Clause, ISC, Apache-2.0
 and MIT); see each module's LICENSE file.

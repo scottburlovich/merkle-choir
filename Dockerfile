@@ -38,7 +38,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
 # --- final: distroless, non-root; ships /etc/ssl/certs/ca-certificates.crt ---
 FROM ${RUNTIME_IMAGE} AS final
 COPY --from=build /choir /choir
-COPY config.yaml /config.yaml
+COPY config.yaml config.demo.yaml /
 USER nonroot
 EXPOSE 8080
 STOPSIGNAL SIGTERM

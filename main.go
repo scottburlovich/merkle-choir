@@ -9,9 +9,13 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
+	"github.com/scottburlovich/merkle-choir/internal/ingest"
+	"github.com/scottburlovich/merkle-choir/internal/score"
+	"github.com/scottburlovich/merkle-choir/internal/stream"
 	"github.com/scottburlovich/merkle-choir/web"
 )
 
@@ -41,31 +45,85 @@ func main() {
 		return
 	}
 
-	srv := &http.Server{Addr: *addr, Handler: newHandler(), ReadHeaderTimeout: 5 * time.Second}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-
-	go func() {
-		log.Printf("listening on %s", *addr)
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			log.Fatal(err)
-		}
-	}()
-	<-ctx.Done()
-
-	// Fresh deadline: the application context is already cancelled.
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	if err := srv.Shutdown(shutdownCtx); err != nil {
-		log.Printf("shutdown: %v", err)
+	cfg, err := loadConfig(*configPath)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if err := serve(*addr, cfg); err != nil {
+		log.Fatal(err)
 	}
 }
 
-func newHandler() http.Handler {
+// serve runs sources → processor → hub behind the HTTP server until SIGINT/SIGTERM.
+func serve(addr string, cfg *Config) error {
+	sources, err := cfg.buildSources(false)
+	if err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	agg := stream.NewAggregator(cfg.Mode, score.New(cfg.Scoring),
+		ingest.NewDedupe(cfg.Dedupe.Window, cfg.Dedupe.MaxPerGen), cfg.Stream.MaxEventAge, uint64(time.Now().UnixNano()))
+	hub := stream.NewHub(cfg.Stream.MaxClients, cfg.Stream.MaxPerIP, cfg.Stream.AllowedOrigins)
+	in := make(chan ingest.Cert, cfg.Ingest.ChannelSize)
+	var wg sync.WaitGroup
+	for _, s := range sources {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if err := s.Run(ctx, in); err != nil && ctx.Err() == nil {
+				log.Printf("source %s stopped: %v", s.Name(), err)
+			}
+		}()
+	}
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		stream.Process(ctx, in, agg, sources, 500*time.Millisecond, hub.Broadcast)
+	}()
+
+	srv := &http.Server{Addr: addr, Handler: newHandler(stream.Handler(agg, hub, sources, cfg.Mode)),
+		ReadHeaderTimeout: 5 * time.Second}
+	errc := make(chan error, 1)
+	go func() {
+		log.Printf("%s mode, %d source(s), listening on %s", cfg.Mode, len(sources), addr)
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errc <- err
+			stop()
+		}
+	}()
+	<-ctx.Done() // sources and processor stop with ctx
+
+	// Fresh deadline: the application context is already cancelled. srv.Shutdown does not
+	// track hijacked WebSocket connections, so the hub closes those itself, concurrently.
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	var sd sync.WaitGroup
+	sd.Add(2)
+	go func() { defer sd.Done(); hub.Shutdown(shutdownCtx) }()
+	go func() {
+		defer sd.Done()
+		if err := srv.Shutdown(shutdownCtx); err != nil {
+			log.Printf("http shutdown: %v", err)
+		}
+	}()
+	sd.Wait()
+	wg.Wait()
+	select {
+	case err := <-errc:
+		return err
+	default:
+		return nil
+	}
+}
+
+// newHandler serves the API (/healthz, /status, /ws) and the embedded frontend.
+func newHandler(api http.Handler) http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintln(w, "ok")
-	})
+	mux.Handle("GET /healthz", api)
+	mux.Handle("GET /status", api)
+	mux.Handle("GET /ws", api)
 	mux.Handle("GET /", http.FileServerFS(web.FS))
 	return securityHeaders(mux)
 }

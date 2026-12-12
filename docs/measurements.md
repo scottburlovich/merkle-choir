@@ -71,3 +71,44 @@ The flagging rate is reported as observed. The threshold was not tuned to reach 
 - One 10-minute window from one network location and time of day.
 - Entry age includes the log's own publication delay (the CDN checkpoint cache, the STH interval), not just this client's processing.
 - No 429s or 5xx responses occurred, so live retry behaviour was not observed.
+
+## Phase 2: stream
+
+All runs were on the dev machine (arm64, Docker Desktop) on 2026-12-12.
+
+### WebSocket message size (one client, 60 s, 120 messages each)
+
+| Feed | Median | p95 | Max | Average | Bytes/s per client | Items in 60 s (notes / accents / sus) |
+|---|---|---|---|---|---|---|
+| Live (parcelyard2027h1 + wyvern2027h1) | 740 B | 1,073 B | 1,246 B | 628 B | 1,257 | 229 / 124 / 19 |
+| Demo (seed 20261212, 200/s) | 785 B | 943 B | 1,068 B | 801 B | 1,602 | 478 / 236 / 18 |
+
+At about 1.6 KB/s per client, compression is not justified, so it stays off. The demo's red rate was cut from 41 to 18 per minute by lowering the random typo-lookalike probability from 0.3% to 0.1% per issuance, which brings it in line with live. The scripted lookalike every 4–6 s is unchanged.
+
+### Demo: time to first red
+
+The end-to-end test (fixture → processor → hub → WebSocket client) received its first `sus` item **3.0 s** after connecting in 5 of 5 runs. The timing is the same every run because the seed is fixed and the first scripted lookalike is due after about 2 s of issuances.
+
+### Stability test: 5 minutes, demo at 2,000/s, 200 local clients
+
+Command: `docker compose run --rm test go test -tags stability -run Stability -timeout 15m -v ./internal/stream/`, run offline in the `test` container.
+
+| Measure | Minute 2 | Final minute | Ratio (limit 1.15) |
+|---|---|---|---|
+| Goroutines | 605 | 605 | 1.000 |
+| Post-GC heap | 8.7 MiB | 8.7 MiB | 0.999 |
+
+- 464,556 issuances, with 139,544 duplicates removed and 1,445 flagged.
+- 120,000 messages received, exactly 200 clients × 600 ticks, so none were dropped. They averaged 1,096 B (max 1,924 B), and no client was disconnected unexpectedly.
+- After all clients disconnected, goroutines went back to the baseline of 5, and every limit slot was released.
+
+`config.test.yaml` uses `dedupe.maxPerGen: 50000` rather than the production 250,000. At 2,000/s, the production setting needs about 5.3 minutes to fill both generations, so a 5-minute growth check would only measure that designed, bounded fill. At 50,000 the dedupe rotates at its size cap every ~30 s and holds between 50k and 100k IDs, so the growth check tests for leaks instead. For reference, a 2-minute dry run at the production cap reached 202,685 IDs with a total post-GC heap of 11.0 MiB.
+
+### Upstream loss (live config, one or all log URLs pointed at `.invalid` hosts)
+
+| Case | Feed after ~2 min | `/status` | `/healthz` | Restarts |
+|---|---|---|---|---|
+| wyvern broken | `degraded` (parcelyard `live`, wyvern `down`, errors classed `transport`) | 200 | 200 | 0 |
+| both broken | `down` (parcelyard errors classed `timeout`, because torchwood's internal retries outlast the 30 s checkpoint deadline) | 503 | 200 | 0 |
+
+A source becomes `down` only after 2 minutes without a successful pass, so the feed degrades slowly by design. The browser-side fades are Phase 3.

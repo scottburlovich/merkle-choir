@@ -21,6 +21,20 @@ services:
     build: { context: ., target: test }
     network_mode: none
 
+  # Offline demo: synthetic feed on reserved names, fictional brands only.
+  demo:
+    profiles: [demo]
+    image: merkle-choir:local
+    build: { context: ., target: final }
+    command: ["-config", "/config.demo.yaml"]
+    ports: ["8081:8080"]
+    stop_grace_period: 15s
+    healthcheck:
+      test: ["CMD", "/choir", "-healthcheck"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+
   # Tracer: `docker compose run --rm tail` (add -all, -duration 10m, -v as needed).
   tail:
     profiles: [tools]

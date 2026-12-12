@@ -12,6 +12,12 @@ dedupe:
   window: 10m
   maxPerGen: 250000
 
+stream:
+  maxEventAge: 120s   # older issuances are counted but never placed in a bucket
+  maxClients: 150
+  maxPerIP: 8         # by RemoteAddr; needs a trusted-proxy setting before public deployment
+  allowedOrigins: []  # empty = same origin only
+
 # Candidate logs from the Chrome log list v100.1 (2026-12-11). Keys are base64 DER SPKI.
 # `enabled` selects the defaults; `-print -all` measures every candidate.
 logs:
