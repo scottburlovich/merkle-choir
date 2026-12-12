@@ -36,6 +36,9 @@ type Config struct {
 		Window    time.Duration `yaml:"window"`
 		MaxPerGen int           `yaml:"maxPerGen"`
 	} `yaml:"dedupe"`
+	Weather struct {
+		URL string `yaml:"url"` // Open-Meteo forecast endpoint; empty turns weather off (the page keeps clear skies)
+	} `yaml:"weather"`
 	Logs    []LogConfig     `yaml:"logs"`
 	CAs     ingest.CAMapper `yaml:"cas"`
 	Scoring score.Config    `yaml:"scoring"`

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/scottburlovich/merkle-choir/internal/weather"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -18,14 +19,14 @@ func get(t *testing.T, h http.Handler, path string) (*http.Response, string) {
 }
 
 func TestHealthz(t *testing.T) {
-	res, _ := get(t, newHandler(okAPI), "/healthz")
+	res, _ := get(t, newHandler(okAPI, weather.Handler(nil)), "/healthz")
 	if res.StatusCode != 200 {
 		t.Fatalf("healthz status %d", res.StatusCode)
 	}
 }
 
 func TestServesEmbeddedFrontend(t *testing.T) {
-	h := newHandler(okAPI)
+	h := newHandler(okAPI, weather.Handler(nil))
 	res, body := get(t, h, "/vendor/Tone.js")
 	if res.StatusCode != 200 || len(body) < 100_000 {
 		t.Fatalf("Tone.js: status %d, %d bytes; vendored bundle missing from embed", res.StatusCode, len(body))

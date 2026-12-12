@@ -69,6 +69,21 @@ export function createEngine(Tone) {
   const eggVibes = sampled(Tone, 'vibes', new Tone.PingPongDelay({ delayTime: '8n', feedback: 0.35, wet: 0.4 }).connect(channels.accents), { volume: -20, release: 1.5 });
   const eggCello = sampled(Tone, 'cellos', new Tone.Filter(700, 'lowpass').connect(channels.accents), { volume: -14, attack: 1.2, release: 3 });
 
+  // --- weather (landscape and ocean), on the ambience ("rain") layer: a rain hiss (muffled under the
+  // sea), a wind bed that follows the wind, and distant thunder after each lightning flash. Quiet.
+  const rainFilter = new Tone.Filter(3200, 'bandpass');
+  rainFilter.Q.value = 0.4;
+  const rainLevel = new Tone.Volume(-80).connect(channels.rain);
+  const rainNoise = new Tone.Noise('pink').chain(rainFilter, new Tone.Filter(7000, 'lowpass'), rainLevel);
+  const windLevel = new Tone.Volume(-80).connect(channels.rain);
+  const windFilter = new Tone.Filter(500, 'bandpass');
+  const windLfo = new Tone.LFO(0.07, 250, 900).connect(windFilter.frequency);
+  const windNoise = new Tone.Noise('pink').chain(windFilter, windLevel);
+  const thunderEnv = new Tone.AmplitudeEnvelope({ attack: 0.15, decay: 5, sustain: 0, release: 1 });
+  const thunderLevel = new Tone.Volume(-14).connect(channels.rain);
+  const thunderNoise = new Tone.Noise('brown').chain(new Tone.Filter(160, 'lowpass'), thunderEnv, thunderLevel);
+  let wet = 0; // rain or snow 0..1: the crickets go quiet
+
   let chord = CHORDS.D; // the chord the rhythm section is on, kept by beat()
 
   // --- kits ---
@@ -109,7 +124,7 @@ export function createEngine(Tone) {
 
   transport.bpm.value = 84;
   transport.scheduleRepeat((time) => {
-    if (kit && active) kit.texture(time, textureProb, daylight);
+    if (kit && active) kit.texture(time, textureProb, Math.max(daylight, Math.min(1, wet * 2)));
   }, 1 / 40);
 
   return {
@@ -173,6 +188,30 @@ export function createEngine(Tone) {
     // Time of day for the ambience (crickets at night only).
     setDaylight(d) {
       daylight = d;
+    },
+
+    // Weather state (weather.js fields, 0..1): rain hiss and wind bed follow it; noise sources run only
+    // while audible.
+    setWeather(wx) {
+      wet = Math.max(wx.rain, wx.snow);
+      const under = kitName === 'ocean';
+      rainFilter.frequency.rampTo(under ? 700 : 3200, 1);
+      const rainDb = wx.rain > 0.02 ? -46 + 18 * wx.rain - (under ? 4 : 0) : -80;
+      const windDb = wx.wind > 0.2 && !under ? -50 + 16 * wx.wind : -80;
+      for (const [src, vol, db] of [[rainNoise, rainLevel, rainDb], [windNoise, windLevel, windDb]]) {
+        vol.volume.rampTo(db, 1);
+        if (db > -80 && src.state !== 'started') src.start();
+        else if (db <= -80 && src.state === 'started') src.stop('+1.2');
+      }
+      if (windDb > -80 && windLfo.state !== 'started') windLfo.start();
+    },
+
+    // Distant thunder `delay` seconds from now; strength 0..1.
+    thunder(delay, strength = 1) {
+      const t = Tone.now() + delay;
+      thunderLevel.volume.setValueAtTime(-14 - delay * 0.8 + 6 * (strength - 1), t);
+      thunderNoise.start(t).stop(t + 7);
+      thunderEnv.triggerAttackRelease(5, t);
     },
 
     // rate: smoothed issuances per second -> texture density.

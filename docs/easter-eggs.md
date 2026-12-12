@@ -194,8 +194,56 @@ Approved by the owner on 2026-12-12.
   - Precision is city to region (one zone can span a large area). No IP address or location permission is used.
 - **Next, as its own batch (owner decisions, 2026-12-12):**
   - Hemisphere and seasons from the location: this unlocks the seasonal eggs set aside earlier.
-  - Local weather in landscape and ocean. Planned as a server-side fetch for the zone's city, cached, so visitors' IPs never reach the weather service. Which service to use is still to be chosen.
+  - Local weather in landscape and ocean. Planned as a server-side fetch for the zone's city, cached, so visitors' IPs never reach the weather service. Open-Meteo (decision 12); built in batch 3.
 
+
+## Batch 3 built: weather and seasons (2026-12-12)
+
+Approved by the owner on 2026-12-12.
+
+- **Server (`internal/weather`):** `GET /weather?lat=..&lon=..`.
+  - The location is snapped to a half-degree cell (about 55 km). Only the cell centre goes to Open-Meteo, from our server, so visitors' IPs never reach it. Nothing about the visitor is stored or logged.
+  - Cached per cell for 30 minutes. Upstream calls at least 10 s apart (at most 8,640 a day, under the free 10,000). When limited, a stale entry is served, or 503 with `Retry-After`. At most 1,024 cells cached.
+  - Open-Meteo's reply is checked: every field present and finite, weather code 0–99, values clamped. Body capped at 64 KB, 5 s timeout.
+  - Off in demo mode and when `weather.url` is empty: 404, and the page keeps clear skies.
+  - Tests: snapping and caching, call spacing and the stale fallback, rejected replies, the handler's input checks.
+- **Page (`web/weather.js`):** WMO codes to clear, cloudy, rain, snow, fog or thunder, with levels for cloud, rain, snow, fog, storm and wind. Seasons by date and hemisphere (always summer within 23.5° of the equator). What drifts by day. Tests: 6.
+  - Fetched every 15 minutes while the tab is in view; after a "try later", again in a minute. Not fetched for an unknown time zone.
+  - Changes drift in over about 10 s (2 s for a pick in the control).
+- **Control (W10):** a weather picker under the time control: live, or any state. When live data is shown, "Weather data by Open-Meteo.com" links to Open-Meteo next to it (their licence asks for a link next to the data). Its tooltip names CC BY 4.0 and says the data is shown as scene weather.
+- **Landscape:**
+  - Drifting cloud banks that dim the sun, moon and stars; a greyer, darker sky in rain.
+  - Slanted rain that follows the wind; snow; fog thickest over the far ridges.
+  - In storms: a lightning bolt behind the far ridge, the sky lit behind the ridges, thunder 3–18 s later.
+  - Seasons: near ridges tinted a little (green in spring and summer, amber in autumn, grey in winter); snow on the far peaks in winter.
+  - By day the drifting mark is a blossom petal in spring, a dandelion seed in summer, a leaf in autumn (amber and gold, never red), and a snowflake in winter when it is below 2 °C or snowing.
+- **Ocean:** cloud dulls the water and the light rays; rain rings spread on the underside of the surface and the water clouds; fog shortens visibility; lightning flickers at the surface. Slightly warmer water in summer, colder and clearer in winter.
+- **Sound (W8):** on the ambience ("rain") slider.
+  - A rain hiss (muffled under the sea) and a wind bed that follows the wind speed (covers T5).
+  - Distant thunder after each flash. Crickets fall silent in rain or snow.
+  - The noise runs only while audible.
+- **Legibility (W9):** names and red names are drawn above all weather and keep their halo. In daylight the bottom-left counters now get the same dark backing as the top-left text: over snow by day, without it, they measured 0.9:1 against the brightest pixel behind them.
+- **Review hooks:** `__choir.weather`, `__choir.season('spring'|'summer'|'autumn'|'winter'|null)`, `__choir.flash()`.
+- **Measured in Chrome at 1440×900:**
+  - Landscape, every state at 13:00 and 23:00: 60 fps.
+  - Ocean, every state at 13:00 and 23:00: 56–60 fps (lowest: rain by day).
+  - Live server against Open-Meteo: first call 138 ms, cached 1.5 ms, a second cell within 10 s refused as designed, bad input 400.
+  - No page errors.
+- **Sun and moon (owner feedback):**
+  - The sun used to stop just above the hills at sunset and vanish. Its arc now ends below the highest ridge at either edge, so it sinks fully behind the hills (a little before the clock's sunset, as hills do) and rises from behind them. Halos fade with the light instead of switching off.
+  - The moon shows only at night: it rises from behind the hills after the sun has set and sets by sunrise.
+  - Moon phase is real: worked out from the date (mean lunar month; tested against the new moon of the 8 April 2024 eclipse and the full moon of 23 April 2024, both within 3% of a cycle). Lit on the right while waxing in the northern hemisphere, mirrored in the southern (from the time zone's latitude), and the dark part only just visible by earthshine, fading as the moon fills (owner: it was too bright). Its glow, and the ocean's moonlight, scale with how much is lit.
+  - Markings (owner request): the moon's real near side, stylized. The dark seas (Imbrium, Procellarum, Serenitatis, Tranquillitatis, Crisium, Fecunditatis, Nectaris, Nubium, Humorum, Frigoris) are soft blended patches in their true places, with bright Tycho (and faint rays), Copernicus and Kepler. They show only on the lit part, so a full moon shows all of them. From the southern hemisphere the whole moon is drawn upside down, as it is seen there.
+  - Fixed on the way: the lit part had been drawn in the earthshine's grey-blue instead of the moon's cream.
+  - Limitation: a real moon's rise time depends on its phase (a crescent is up in the afternoon, a new moon rises with the sun). The scene keeps the owner's rule that the moon appears only after sunset, so only its shape is true to the date, not its timing.
+- **Fix to batch 2's doc edit:** the "Owner decisions" heading below had been dropped; restored.
+- **Not done:**
+  - The weather sounds were not heard by anyone (checked by code path only).
+  - Wind does not change how the names move; it moves only the seed sway, the clouds and the rain.
+  - Safari not checked.
+  - Open-Meteo's free tier is non-commercial only.
+
+## Owner decisions (2026-12-12)
 
 1. **Eggs:** all of them. S1–S11, O1–O10, L1–L13, C1–C5 and X1–X6. C5 needs the small server change noted above.
 2. **Interaction with names:** yes, ordinary names only. Red names are never taken, moved or covered.

@@ -16,6 +16,7 @@ import (
 	"github.com/scottburlovich/merkle-choir/internal/ingest"
 	"github.com/scottburlovich/merkle-choir/internal/score"
 	"github.com/scottburlovich/merkle-choir/internal/stream"
+	"github.com/scottburlovich/merkle-choir/internal/weather"
 	"github.com/scottburlovich/merkle-choir/web"
 )
 
@@ -83,7 +84,11 @@ func serve(addr string, cfg *Config) error {
 		stream.Process(ctx, in, agg, sources, 500*time.Millisecond, hub.Broadcast)
 	}()
 
-	srv := &http.Server{Addr: addr, Handler: newHandler(stream.Handler(agg, hub, sources, cfg.Mode)),
+	var wx *weather.Service
+	if cfg.Weather.URL != "" && cfg.Mode != "demo" {
+		wx = weather.New(cfg.Weather.URL, cfg.UserAgent)
+	}
+	srv := &http.Server{Addr: addr, Handler: newHandler(stream.Handler(agg, hub, sources, cfg.Mode), weather.Handler(wx)),
 		ReadHeaderTimeout: 5 * time.Second}
 	errc := make(chan error, 1)
 	go func() {
@@ -118,12 +123,13 @@ func serve(addr string, cfg *Config) error {
 	}
 }
 
-// newHandler serves the API (/healthz, /status, /ws) and the embedded frontend.
-func newHandler(api http.Handler) http.Handler {
+// newHandler serves the API (/healthz, /status, /ws), current weather and the embedded frontend.
+func newHandler(api, wx http.Handler) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("GET /healthz", api)
 	mux.Handle("GET /status", api)
 	mux.Handle("GET /ws", api)
+	mux.Handle("GET /weather", wx)
 	mux.Handle("GET /", http.FileServerFS(web.FS))
 	return securityHeaders(mux)
 }

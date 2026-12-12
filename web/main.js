@@ -5,7 +5,8 @@ import { createScheduler } from './sched.js';
 import { GROOVES, harmonyAt, intensityOf } from './beat.js';
 import { createApp } from './app.js';
 import { createField, truncate } from './visuals.js';
-import { createClock, daylight, elevation, locate } from './daytime.js';
+import { createClock, daylight, elevation, locate, moonPhase } from './daytime.js';
+import { CLEAR, PRESETS, SEASONS, approach, driftOf, fromConditions, nextFlash, season } from './weather.js';
 import { MAIN, createEggTimer, createEggs, secretWord } from './eggs.js';
 import { glow } from './scenes.js';
 
@@ -16,7 +17,7 @@ const RECENT_MAX = 5;
 // Notes follow the current scene's chords (called per slot, after the field exists).
 const sched = createScheduler({ harmony: (i) => harmonyAt(GROOVES[field.scene], i) });
 // Page panels the moving names steer around, measured where they actually are.
-const PANELS = ['.wordmark', '.info', '.badges', '.scene-pick', '.daytime', '.counters', '.mixer'].map((q) => document.querySelector(q));
+const PANELS = ['.wordmark', '.info', '.badges', '.scene-pick', '#daytime', '#weather', '.counters', '.mixer'].map((q) => document.querySelector(q));
 const avoid = () =>
   PANELS.map((el) => el.getBoundingClientRect())
     .filter((r) => r.width && r.height)
@@ -25,10 +26,19 @@ const avoid = () =>
 // A rough location from the browser's time zone (its principal city): no IP or location permission.
 const where = locate(Intl.DateTimeFormat().resolvedOptions().timeZone);
 const clock = createClock(undefined, undefined, where);
+// Weather (live from the server's /weather, or a state picked in the control) and the season.
+let wxLive = null; // { state, temp } from Open-Meteo via our server; null until it answers
+let wxChoice = 'live';
+let wx = { ...CLEAR }; // what is drawn: drifts toward the target
+let seasonPick = null; // debug override (__choir.season)
+let flash = 0; // performance.now() of the last lightning flash
+const wxTarget = () => (wxChoice === 'live' ? (wxLive?.state ?? CLEAR) : PRESETS[wxChoice]);
+const seasonNow = () => seasonPick ?? season(new Date(), where.lat);
 const tod = () => {
   const hour = clock.hour();
   const el = elevation(hour, clock.sun());
-  return { ...el, day: daylight(el.e), hour };
+  const se = seasonNow();
+  return { ...el, day: daylight(el.e), hour, moon: moonPhase(new Date()), south: where.lat < 0, wx, season: se, drift: driftOf(se, wxChoice === 'live' ? wxLive?.temp : null, wx), flash };
 };
 const eggs = createEggs({ glowSprite: glow, sound: (kind, detail) => engine?.playEgg(kind, detail) });
 const field = createField({ canvas: $('field'), list: $('log'), why: $('why'), avoid, tod, eggs });
@@ -48,6 +58,7 @@ const setScene = (name) => {
   const chosen = field.setScene(name);
   if (engine) engine.setKit(chosen);
   $('daytime').classList.toggle('hidden', !DAYTIME_SCENES.has(chosen));
+  $('weather').classList.toggle('hidden', !DAYTIME_SCENES.has(chosen));
   return chosen;
 };
 
@@ -66,7 +77,44 @@ function showTime() {
   const day = daylight(elevation(hour, clock.sun()).e);
   engine?.setDaylight(day);
   document.body.classList.toggle('bright', DAYTIME_SCENES.has(field.scene) && day > 0.35);
+  wx = approach(wx, wxTarget(), wxChoice === 'live' ? 0.03 : 0.15); // live changes drift in over ~10 s; a pick in ~2 s
+  engine?.setWeather(DAYTIME_SCENES.has(field.scene) ? wx : CLEAR);
+  $('wxCredit').classList.toggle('hidden', !(wxChoice === 'live' && wxLive));
+  $('wxOut').textContent = wxChoice === 'live' ? (wxLive ? wxLive.state.sky : 'clear') : '';
 }
+
+// Live weather for the time zone's city, every 15 minutes while the tab is in view. No zone, no fetch:
+// the fallback location is a guess. 404 means the server has weather off (demo mode): stop asking.
+async function fetchWeather() {
+  if (document.hidden || !where.zone) return;
+  try {
+    const res = await fetch(`/weather?lat=${where.lat}&lon=${where.lon}`);
+    if (res.status === 404) return clearInterval(wxTimer);
+    if (res.status === 503) return void setTimeout(fetchWeather, 60 * 1000); // the server is spacing out calls
+    if (!res.ok) return;
+    const c = await res.json();
+    wxLive = { state: fromConditions(c), temp: c.temp };
+  } catch {
+    // offline: keep what we had
+  }
+}
+const wxTimer = setInterval(fetchWeather, 15 * 60 * 1000);
+fetchWeather();
+$('wx').addEventListener('change', (e) => {
+  wxChoice = e.target.value;
+  showTime();
+});
+// Lightning in a storm: the scene flashes now, the thunder follows by the storm's distance.
+(function storm() {
+  const f = nextFlash();
+  setTimeout(() => {
+    if (wx.storm > 0.5 && DAYTIME_SCENES.has(field.scene) && !document.hidden) {
+      flash = performance.now();
+      engine?.thunder(f.rumble, wx.storm);
+    }
+    storm();
+  }, f.wait * 1000);
+})();
 $('tod').addEventListener('input', (e) => {
   clock.set(Number(e.target.value) / 60);
   showTime();
@@ -304,6 +352,9 @@ window.__choir = {
   get engine() { return engine; }, // for level checks from the console
   get clock() { return clock; },
   get where() { return where; },
+  get weather() { return { choice: wxChoice, live: wxLive, drawn: wx, season: seasonNow() }; },
+  season(name) { seasonPick = SEASONS.includes(name) ? name : null; },
+  flash() { flash = performance.now(); engine?.thunder(4, 1); },
   egg: (kind, rare) => playEgg(kind, rare), // show an egg now, for review (G5)
   get sockets() { return app.sockets(); },
   get loops() { return loops; },

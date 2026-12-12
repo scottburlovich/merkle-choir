@@ -34,6 +34,20 @@
     <button id="todPlay" aria-pressed="false">play day</button>
     <button id="todLive" aria-pressed="true">live</button>
   </div>
+  <div class="daytime weather hidden" id="weather" role="group" aria-label="weather">
+    <label for="wx">weather</label>
+    <select id="wx">
+      <option value="live">live</option>
+      <option value="clear">clear</option>
+      <option value="cloudy">cloudy</option>
+      <option value="rain">rain</option>
+      <option value="snow">snow</option>
+      <option value="fog">fog</option>
+      <option value="thunder">thunder</option>
+    </select>
+    <output id="wxOut" for="wx"></output>
+    <a id="wxCredit" class="hidden" href="https://open-meteo.com/" target="_blank" rel="noopener" title="Open-Meteo data, CC BY 4.0, shown as scene weather">Weather data by Open-Meteo.com</a>
+  </div>
 
   <!-- Used instead of the canvas when the visitor prefers reduced motion. -->
   <main class="lab player">

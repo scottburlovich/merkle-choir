@@ -138,3 +138,13 @@ export function palette(e) {
   const m = (x, y) => x.map((c, k) => mix(c, y[k], t));
   return { sky: m(a.sky, b.sky), ridge: m(a.ridge, b.ridge), haze: m(a.haze, b.haze), stars: a.stars + (b.stars - a.stars) * t };
 }
+
+// Moon phase on a date: 0 new, 0.25 first quarter, 0.5 full, 0.75 last quarter. Mean synodic month from
+// the new moon of 2000-01-06 18:14 UTC: within about half a day, enough to draw. The phase is the same
+// everywhere; the southern hemisphere sees it mirrored (the scene flips it by latitude).
+const SYNODIC_DAYS = 29.530588853;
+const NEW_MOON_2000 = Date.UTC(2000, 0, 6, 18, 14);
+export function moonPhase(date) {
+  const days = (date.getTime() - NEW_MOON_2000) / 86400000;
+  return (((days / SYNODIC_DAYS) % 1) + 1) % 1;
+}

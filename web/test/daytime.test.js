@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PLAY_DAY_S, createClock, daylight, elevation, locate, mix, palette, skyArc, sunTimes } from '../daytime.js';
+import { PLAY_DAY_S, createClock, daylight, elevation, locate, mix, moonPhase, palette, skyArc, sunTimes } from '../daytime.js';
 
 test('sunrise and sunset are plausible through the year, longest in June', () => {
   const june = sunTimes(new Date(2026, 5, 21));
@@ -141,4 +141,12 @@ test('a rough location comes from the time zone, including old link names', () =
   const unknown = locate('Mars/Base', 300);
   assert.equal(unknown.zone, null);
   assert.equal(unknown.lon, -75);
+});
+
+test('moon phase matches known new and full moons', () => {
+  const off = (p, want) => Math.min(Math.abs(p - want), 1 - Math.abs(p - want));
+  assert.ok(off(moonPhase(new Date(Date.UTC(2024, 3, 8, 18, 21))), 0) < 0.03, 'new moon: the eclipse of 8 April 2024');
+  assert.ok(off(moonPhase(new Date(Date.UTC(2024, 3, 23, 23, 49))), 0.5) < 0.03, 'full moon of 23 April 2024');
+  const p = moonPhase(new Date());
+  assert.ok(p >= 0 && p < 1);
 });

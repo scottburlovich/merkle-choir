@@ -3,6 +3,11 @@
 
 userAgent: "merkle-choir/0.1 (+https://github.com/scottburlovich/merkle-choir)"
 
+# Current weather for landscape and ocean, fetched by the server for a coarse location (half-degree
+# cell) so visitors' IPs never reach Open-Meteo. Free tier: non-commercial use only; data CC BY 4.0.
+weather:
+  url: https://api.open-meteo.com/v1/forecast
+
 ingest:
   maxLag: 8192        # entries; beyond this a source jumps forward (skippedCatchup). Must exceed one CDN checkpoint refresh step (~15 s x ~260/s on willow).
   pollInterval: 2s
