@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>merkle choir · visual direction</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Static visual-direction mock (Phase 0). Synthetic names on reserved domains only. -->
+  <header class="wordmark">
+    <h1>merkle choir</h1>
+    <p>New TLS certificates from public Certificate Transparency logs, played as music.</p>
+  </header>
+  <div class="badge" id="badge">live · 3 logs</div>
+  <div class="field" id="field" aria-hidden="true"></div>
+
+  <div class="why" id="why">
+    <strong>looks suspicious</strong> · <bdi>acmebank-verify.test</bdi>
+    <ul><li>brand acmebank (exact token)</li><li>keyword verify</li></ul>
+    <small>Heuristic match on the name alone, not a confirmed phishing site.</small>
+  </div>
+
+  <section class="counters" aria-label="Counters">
+    <div class="counter"><b>412</b><span>certs/s seen in 3 logs</span></div>
+    <div class="counter sus"><b>1,423</b><span>look suspicious today</span></div>
+  </section>
+
+  <section class="mixer" aria-label="Mixer">
+    <label for="v">voices</label><input id="v" type="range" value="70"><button aria-pressed="false">mute</button>
+    <label for="r">rain</label><input id="r" type="range" value="55"><button aria-pressed="false">mute</button>
+    <label for="a">accents</label><input id="a" type="range" value="60"><button aria-pressed="false">mute</button>
+    <label for="s">suspicious</label><input id="s" type="range" value="70"><button aria-pressed="true">solo</button>
+    <label for="d">drone</label><input id="d" type="range" value="50"><button aria-pressed="false">mute</button>
+  </section>
+  <script src="mock.js"></script>
+</body>
+</html>

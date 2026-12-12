@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>merkle choir · audio sketch</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="lab.css">
+</head>
+<body>
+  <header class="wordmark">
+    <h1>merkle choir</h1>
+    <p>Audio sketch (Phase 0). Hard-coded, synthetic domains on reserved names. No live data.</p>
+  </header>
+  <div class="badge demo" id="badge">sketch · synthetic data</div>
+
+  <main class="lab">
+    <label>simulated issuance rate <output id="rateOut">300</output>/s
+      <input id="rate" type="range" min="20" max="800" value="300">
+    </label>
+    <ol id="log" aria-live="off"></ol>
+  </main>
+
+  <section class="mixer" aria-label="Mixer">
+    <label for="m-voices">voices</label><input id="m-voices" data-layer="voices" type="range" min="-40" max="6" value="0"><button data-mute="voices" aria-pressed="false">mute</button>
+    <label for="m-rain">rain</label><input id="m-rain" data-layer="rain" type="range" min="-40" max="6" value="0"><button data-mute="rain" aria-pressed="false">mute</button>
+    <label for="m-accents">accents</label><input id="m-accents" data-layer="accents" type="range" min="-40" max="6" value="0"><button data-mute="accents" aria-pressed="false">mute</button>
+    <label for="m-sus">suspicious</label><input id="m-sus" data-layer="sus" type="range" min="-40" max="6" value="0"><button data-solo="sus" aria-pressed="false">solo</button>
+    <label for="m-drone">drone</label><input id="m-drone" data-layer="drone" type="range" min="-40" max="6" value="0"><button data-mute="drone" aria-pressed="false">mute</button>
+    <span></span><button id="pause" aria-pressed="false">pause</button><span></span>
+  </section>
+
+  <div class="gate" id="gate">
+    <div>
+      <button id="listen">click to listen</button>
+      <p>Headphones recommended. Starts quiet.</p>
+    </div>
+  </div>
+
+  <script src="vendor/Tone.js"></script>
+  <script type="module" src="lab.js"></script>
+</body>
+</html>

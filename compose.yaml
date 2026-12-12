@@ -1,0 +1,51 @@
+# Docker-only workflow. `docker compose up --build` starts only the live app;
+# every other service sits behind a profile and is started by name.
+x-go-image: &go_image golang:1.25.5-bookworm@sha256:d9132cce84391efab786495288756d60e1da215b1f94e87860aeefc3d4c45b6d
+x-node-image: &node_image node:26.15.0-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f
+
+services:
+  choir:
+    build: { context: ., target: final }
+    image: merkle-choir:local
+    ports: ["8080:8080"]
+    restart: unless-stopped
+    stop_grace_period: 15s
+    healthcheck:
+      test: ["CMD", "/choir", "-healthcheck"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+
+  test:
+    profiles: [tools]
+    build: { context: ., target: test }
+    network_mode: none
+
+  webtest:
+    profiles: [tools]
+    build: { context: ., target: web }
+    network_mode: none
+    working_dir: /src/web
+    command: ["node", "--test", "test/"]
+
+  godev:
+    profiles: [dev]
+    image: *go_image
+    working_dir: /src
+    volumes:
+      - .:/src
+      - gomod:/go/pkg/mod
+      - gocache:/root/.cache/go-build
+
+  nodedev:
+    profiles: [dev]
+    image: *node_image
+    working_dir: /src/web
+    volumes:
+      - ./web:/src/web
+      - node_modules:/src/web/node_modules
+
+volumes:
+  gomod:
+  gocache:
+  node_modules:

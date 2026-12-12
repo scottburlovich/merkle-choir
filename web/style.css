@@ -1,0 +1,102 @@
+/* Visual direction: near-black navy, monospace domains, one desaturated colour per CA,
+   red reserved for "looks suspicious". No external fonts (CSP is 'self' only). */
+:root {
+  --bg: #070b14;
+  --bg-2: #0c1322;
+  --line: #1b2540;
+  --ink: #d6deeb;
+  --ink-dim: #7d8aa3;
+  --ca-letsencrypt: #8cc7b5;
+  --ca-google: #93aee0;
+  --ca-digicert: #bba6db;
+  --ca-sectigo: #d9bb8f;
+  --ca-other: #8f98ab;
+  --sus: #ff4d4d;
+  --mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+  --sans: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: radial-gradient(120% 90% at 50% 110%, #0f1a30 0%, var(--bg) 60%);
+  color: var(--ink);
+  font: 14px/1.5 var(--sans);
+  overflow: hidden;
+}
+a { color: var(--ink); }
+button, input { font: inherit; color: inherit; }
+
+.wordmark { position: fixed; top: 22px; left: 28px; z-index: 2; }
+.wordmark h1 { margin: 0; font: 600 15px/1 var(--mono); letter-spacing: 0.32em; text-transform: lowercase; }
+.wordmark p { margin: 6px 0 0; color: var(--ink-dim); font-size: 12px; max-width: 34ch; }
+
+.badge {
+  position: fixed; top: 20px; right: 24px; z-index: 2;
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 5px 11px; border: 1px solid var(--line); border-radius: 999px;
+  background: rgba(12, 19, 34, 0.7); font: 12px/1 var(--mono); color: var(--ink-dim);
+}
+.badge::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--ca-letsencrypt); }
+.badge.degraded::before { background: var(--ca-sectigo); }
+.badge.down::before { background: var(--ink-dim); }
+.badge.demo { color: var(--ca-sectigo); border-color: #3a3220; }
+
+.field { position: fixed; inset: 0; z-index: 0; }
+.spark {
+  position: absolute; white-space: nowrap; font: 13px/1 var(--mono);
+  will-change: transform, opacity;
+}
+.spark.sus { color: var(--sus); text-shadow: 0 0 6px rgba(255, 77, 77, 0.85), 0 0 22px rgba(255, 77, 77, 0.45); font-weight: 600; }
+.ca-letsencrypt { color: var(--ca-letsencrypt); }
+.ca-google { color: var(--ca-google); }
+.ca-digicert { color: var(--ca-digicert); }
+.ca-sectigo { color: var(--ca-sectigo); }
+.ca-other { color: var(--ca-other); }
+
+.why {
+  position: absolute; z-index: 3; min-width: 240px; max-width: 360px;
+  padding: 10px 12px; border: 1px solid #4a1c22; border-radius: 6px;
+  background: rgba(20, 8, 12, 0.92); font: 12px/1.45 var(--mono); color: var(--ink);
+}
+.why strong { color: var(--sus); font-weight: 600; }
+.why ul { margin: 6px 0 4px; padding-left: 16px; color: var(--ink-dim); }
+.why small { color: var(--ink-dim); }
+.why bdi { unicode-bidi: isolate; }
+
+.counters { position: fixed; left: 28px; bottom: 24px; z-index: 2; display: flex; gap: 36px; }
+.counter b { display: block; font: 300 34px/1 var(--mono); letter-spacing: -0.02em; }
+.counter span { color: var(--ink-dim); font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; }
+.counter.sus b { color: var(--sus); }
+
+.mixer {
+  position: fixed; right: 24px; bottom: 24px; z-index: 2;
+  display: grid; grid-template-columns: auto 110px auto; gap: 6px 12px; align-items: center;
+  padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; background: rgba(12, 19, 34, 0.75);
+  font-size: 12px; color: var(--ink-dim);
+}
+.mixer input[type='range'] { width: 110px; accent-color: var(--ink-dim); }
+.mixer button {
+  padding: 2px 8px; border: 1px solid var(--line); border-radius: 4px; background: transparent;
+  font: 11px var(--mono); color: var(--ink-dim); cursor: pointer;
+}
+.mixer button[aria-pressed='true'] { border-color: var(--sus); color: var(--sus); }
+
+.gate {
+  position: fixed; inset: 0; z-index: 4; display: grid; place-items: center;
+  background: rgba(7, 11, 20, 0.72); backdrop-filter: blur(2px);
+}
+.gate button {
+  padding: 16px 34px; border: 1px solid #2c3a5e; border-radius: 999px;
+  background: var(--bg-2); font: 500 15px var(--mono); letter-spacing: 0.18em; cursor: pointer;
+}
+.gate button:hover, .gate button:focus-visible { border-color: var(--ink-dim); outline: none; }
+.gate p { margin-top: 14px; text-align: center; color: var(--ink-dim); font-size: 12px; }
+.hidden { display: none !important; }
+
+:focus-visible { outline: 2px solid var(--ca-google); outline-offset: 2px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .spark { transition: none !important; animation: none !important; }
+}

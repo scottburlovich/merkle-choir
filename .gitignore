@@ -1,0 +1,4 @@
+**/node_modules/
+web/vendor/
+*.local
+.DS_Store

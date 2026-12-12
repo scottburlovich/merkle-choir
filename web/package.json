@@ -1,0 +1,9 @@
+{
+  "name": "merkle-choir-web",
+  "private": true,
+  "type": "module",
+  "description": "Frontend for merkle-choir. Built only inside Docker.",
+  "dependencies": {
+    "tone": "15.1.22"
+  }
+}
