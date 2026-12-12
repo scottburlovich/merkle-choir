@@ -8,29 +8,44 @@
   <link rel="stylesheet" href="lab.css">
 </head>
 <body>
+  <canvas class="field" id="field" aria-hidden="true"></canvas>
+
   <header class="wordmark">
     <h1>merkle choir</h1>
-    <p>TLS certificates from public Certificate Transparency logs, played as they are issued.
-      Red marks domains that look suspicious: heuristic matches, not confirmed phishing.</p>
+    <p>New TLS certificates from public Certificate Transparency logs, played as music as they are issued.</p>
   </header>
   <div class="badges">
     <span class="badge demo hidden" id="demo">DEMO: synthetic data</span>
     <span class="badge down" id="badge" role="status">connecting…</span>
   </div>
 
+  <!-- Used instead of the canvas when the visitor prefers reduced motion. -->
   <main class="lab player">
     <ol id="log" aria-live="off"></ol>
   </main>
 
+  <div class="why hidden" id="why" role="tooltip"></div>
+
+  <details class="info">
+    <summary>about the red</summary>
+    <p>Red marks names that <strong>look suspicious</strong>: heuristic matches, not confirmed phishing.
+      Only the name is examined; nothing is fetched or resolved.</p>
+    <p>Recently:</p>
+    <ol id="recent"></ol>
+  </details>
+
   <section class="counters" aria-label="Counters">
-    <div class="counter"><b id="rate">0</b><span id="rateLabel">certs/s</span></div>
+    <div class="counter"><b id="rate">–</b><span id="rateLabel">certs/s</span></div>
     <div class="counter sus"><b id="today">0</b><span>looks suspicious today</span></div>
   </section>
 
-  <section class="mixer controls" aria-label="Playback">
-    <button id="pause" class="hidden" aria-pressed="false">pause</button>
-    <button id="retry" class="hidden">retry now</button>
-    <a href="events.html">event log</a>
+  <section class="mixer" aria-label="Mixer">
+    <label for="m-voices">voices</label><input id="m-voices" data-layer="voices" type="range" min="-40" max="6" value="0"><button data-mute="voices" aria-pressed="false" aria-label="mute voices">mute</button>
+    <label for="m-rain">rain</label><input id="m-rain" data-layer="rain" type="range" min="-40" max="6" value="0"><button data-mute="rain" aria-pressed="false" aria-label="mute rain">mute</button>
+    <label for="m-accents">accents</label><input id="m-accents" data-layer="accents" type="range" min="-40" max="6" value="0"><button data-mute="accents" aria-pressed="false" aria-label="mute accents">mute</button>
+    <label for="m-sus">suspicious</label><input id="m-sus" data-layer="sus" type="range" min="-40" max="6" value="0"><button data-solo="sus" aria-pressed="false" aria-label="solo suspicious">solo</button>
+    <label for="m-drone">drone</label><input id="m-drone" data-layer="drone" type="range" min="-40" max="6" value="0"><button data-mute="drone" aria-pressed="false" aria-label="mute drone">mute</button>
+    <button id="pause" aria-pressed="false" disabled>pause</button><button id="retry" class="hidden">retry now</button><a href="events.html">event log</a>
   </section>
 
   <div class="gate" id="gate">

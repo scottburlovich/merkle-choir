@@ -1,50 +1,40 @@
-// Player page wiring: the WebSocket, Tone and the DOM around app.js (lifecycle) and sched.js (scheduler).
-// Phase 3 renders what plays as a plain list; Phase 4 replaces it with the visual field and mixer.
-// All server text goes in with textContent, never as HTML.
+// Player page wiring: the WebSocket, Tone and the DOM around app.js (lifecycle), sched.js (scheduler)
+// and visuals.js (field). All server text goes in with textContent or canvas fillText, never as HTML.
 import { createEngine } from './audio.js';
 import { createScheduler } from './sched.js';
 import { createApp } from './app.js';
+import { createField, truncate } from './visuals.js';
 
 const Tone = window.Tone;
 const $ = (id) => document.getElementById(id);
-const SPARK_MS = 8000;
-const SPARK_MAX = 14; // the Phase 3 list; the Phase 4 field allows 120
-const MAX_LEN = 64;
+const RECENT_MAX = 5;
 
 const sched = createScheduler();
+const field = createField({ canvas: $('field'), list: $('log'), why: $('why') });
 let engine = null;
 let loops = 0;
 let lateness = 0;
 let issuanceRate = 0;
 let available = false;
+let logs = 0;
+let lastState = null;
 
-function show(text) {
-  return text.length > MAX_LEN ? `${text.slice(0, MAX_LEN - 1)}…` : text;
-}
-
-// One row per issuance that plays (or one red row per fresh sus), drawn once.
-function spark(item, kind) {
+// Keyboard-reachable record of the last few suspicious names and why (the canvas panel is hover-only).
+function recent(item) {
   const li = document.createElement('li');
-  li.dataset.born = String(performance.now());
-  const d = show(item.d);
-  if (kind === 'sus') {
-    li.className = 'sus';
-    li.textContent = `looks suspicious  ${d}`;
-    if (item.u) li.title = item.u;
-  } else {
-    li.className = `ca-${item.ca}`;
-    li.textContent = `${item.ca.padEnd(11)} ${kind === 'accent' ? `[${item.accent}] ` : ''}${d}`;
-  }
-  const ol = $('log');
+  const name = document.createElement('bdi');
+  name.textContent = truncate(item.u || item.d);
+  const why = document.createElement('span');
+  why.textContent = ` — ${(item.why ?? []).join('; ')}`;
+  li.append(name, why);
+  const ol = $('recent');
   ol.prepend(li);
-  while (ol.children.length > SPARK_MAX) ol.lastChild.remove();
+  while (ol.children.length > RECENT_MAX) ol.lastChild.remove();
 }
 
-function purgeSparks(all) {
-  const now = performance.now();
-  for (const li of [...$('log').children]) {
-    if (all || now - Number(li.dataset.born) > SPARK_MS) li.remove();
-  }
+function spark(item, kind) {
+  field.spark(item, kind);
+  if (kind === 'sus') recent(item);
 }
 
 // Draw in sync with the audio; Tone.Draw drops callbacks more than 0.25 s late.
@@ -72,11 +62,12 @@ function createAudio() {
 function onEvent(ev, play) {
   const perSec = ev.counts.issuances * 2;
   issuanceRate = issuanceRate === 0 ? perSec : issuanceRate * 0.8 + perSec * 0.2;
-  const logs = Object.keys(ev.sources).length;
+  logs = Object.keys(ev.sources).length;
   $('rate').textContent = String(Math.round(issuanceRate));
   $('rateLabel').textContent = `certs/s seen in ${logs} log${logs === 1 ? '' : 's'}`;
   $('today').textContent = String(ev.today.flaggedIssuances);
   $('demo').classList.toggle('hidden', ev.mode !== 'demo');
+  if (lastState) badge(lastState);
   if (!play) return;
   // Several in one tick are staggered so each is heard.
   const t0 = Tone.now();
@@ -94,22 +85,29 @@ const BADGE = {
   disconnected: 'disconnected',
 };
 
-function onChange(s) {
-  available = s.available;
-  const badge = $('badge');
+function badge(s) {
+  const el = $('badge');
   let text = BADGE[s.conn];
   let cls = 'down';
+  const n = logs ? ` · ${logs} log${logs === 1 ? '' : 's'}` : '';
   if (s.conn === 'open') {
-    if (s.feed === 'live' || s.feed === 'pending') [text, cls] = ['connected', ''];
-    else if (s.feed === 'degraded') [text, cls] = ['connected — some CT sources down', 'degraded'];
+    if (s.feed === 'live' || s.feed === 'pending') [text, cls] = [`connected${n}`, ''];
+    else if (s.feed === 'degraded') [text, cls] = [`connected — some CT sources down${n}`, 'degraded'];
     else if (s.feed === 'stale') text = 'connected — feed stalled';
     else text = 'connected — no live CT sources';
   }
-  badge.textContent = text;
-  badge.className = `badge ${cls}`;
+  el.textContent = text;
+  el.className = `badge ${cls}`;
+}
+
+function onChange(s) {
+  lastState = s;
+  available = s.available;
+  badge(s);
+  if (s.conn !== 'open') $('rate').textContent = '–';
   $('retry').classList.toggle('hidden', s.conn !== 'disconnected');
   const btn = $('pause');
-  btn.classList.toggle('hidden', s.audio === 'idle');
+  btn.disabled = s.audio === 'idle';
   btn.textContent = s.audio === 'paused' ? 'resume' : 'pause';
   btn.setAttribute('aria-pressed', String(s.audio === 'paused'));
 }
@@ -127,7 +125,7 @@ const app = createApp({
   onEvent,
   onPurge() {
     sched.clear();
-    purgeSparks(false);
+    field.purge(false);
   },
   onChange,
 });
@@ -135,22 +133,49 @@ const app = createApp({
 $('listen').addEventListener('click', async () => {
   $('gate').classList.add('hidden');
   await app.play();
+  applyMixer();
 });
 $('pause').addEventListener('click', () => app.toggle());
 $('retry').addEventListener('click', () => app.retry());
 
+// Mixer: native range inputs (dB) and toggle buttons, so it works from the keyboard.
+for (const input of document.querySelectorAll('[data-layer]')) {
+  input.addEventListener('input', () => {
+    const db = Number(input.value);
+    if (engine) engine.channels[input.dataset.layer].volume.rampTo(db <= -40 ? -Infinity : db, 0.1);
+    input.setAttribute('aria-valuetext', db <= -40 ? 'off' : `${db} dB`);
+  });
+}
+for (const btn of document.querySelectorAll('[data-mute],[data-solo]')) {
+  btn.addEventListener('click', () => {
+    const on = btn.getAttribute('aria-pressed') !== 'true';
+    btn.setAttribute('aria-pressed', String(on));
+    applyMixer();
+  });
+}
+// Re-applied after the engine exists, so settings made before the first click are kept.
+function applyMixer() {
+  if (!engine) return;
+  for (const input of document.querySelectorAll('[data-layer]')) input.dispatchEvent(new Event('input'));
+  for (const btn of document.querySelectorAll('[data-mute],[data-solo]')) {
+    const on = btn.getAttribute('aria-pressed') === 'true';
+    if (btn.dataset.mute) engine.channels[btn.dataset.mute].mute = on;
+    else engine.channels[btn.dataset.solo].solo = on;
+  }
+}
+
 // Visibility never touches the audio graph or the socket; it only drops what went stale meanwhile.
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) purgeSparks(true);
+  if (document.hidden) field.purge(true);
   else {
     sched.clear();
-    purgeSparks(false);
+    field.purge(false);
   }
 });
 
 setInterval(() => {
   app.check();
-  purgeSparks(false);
+  field.purge(false);
 }, 1000);
 
 app.connect();
@@ -158,7 +183,7 @@ app.connect();
 // Debug handle for the browser checks.
 window.__choir = {
   get pool() { return sched.size; },
-  get sparks() { return $('log').children.length; },
+  get sparks() { return field.size; },
   get sockets() { return app.sockets(); },
   get loops() { return loops; },
   get lateness() { return Math.round(lateness * 1000); }, // ms

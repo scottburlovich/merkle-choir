@@ -141,3 +141,20 @@ Only the browser pane was used. It shows state, not sound, so how the fades soun
 | 3 | Even more notes | Density 0.5–1.0, strong beats pick a fitting note instead of going silent, optional second note per slot | 6.0 notes/s |
 | 4 | Fewer notes, sus too harsh, rain too loud | Density 0.4–1.0 and fewer two-note slots; softer sour tone; rain −6 dB | 5.0 notes/s |
 | 5 | Sus doesn't blend; harp | Sus re-voiced in key: a low B minor chord and sting under a dark filter. Harp is now a soft triangle pluck. | no errors; approved |
+
+## Phase 4: visuals and mixer (demo, browser pane, Chromium)
+
+| Demo acceptance criterion | Result |
+|---|---|
+| First sound after the click (≤ 2 s) | First spark, drawn in sync with its note, 956 ms after the click. The drone starts with the click. |
+| First red domain (≤ 10 s) | 6.0 s after the click |
+| DEMO badge always visible | Yes, next to the status badge (`connected · 1 log`) |
+| Same seed gives the same first 200 events | Go test `TestFixtureDeterministic` |
+
+Other checks:
+- **Bounds over 40 s of playback:** sparks at most 15 (cap 120), pool at most 8, 1 socket, 1 loop, lateness 0 ms, no page errors.
+- **"Why" panel:** a synthetic mouse sweep over the canvas found a red spark and showed its reasons as plain text, with no markup from server data.
+- **Mixer from the keyboard:** arrow keys moved the voices slider to −5 dB (`aria-valuetext` "-5 dB"), and Tab then Space toggled "mute voices".
+- **Hidden pane:** the page cleared its sparks while hidden, then refilled them.
+
+**Not verified:** the `prefers-reduced-motion` list mode, because the browser pane cannot emulate that setting. The CSS and code path are in place.
