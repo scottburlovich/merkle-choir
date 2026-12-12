@@ -68,6 +68,11 @@ export function createEngine(Tone) {
   const eggChimes = sampled(Tone, 'handchimes', new Tone.Filter(5000, 'lowpass').connect(channels.accents), { volume: -22, release: 2 });
   const eggVibes = sampled(Tone, 'vibes', new Tone.PingPongDelay({ delayTime: '8n', feedback: 0.35, wet: 0.4 }).connect(channels.accents), { volume: -20, release: 1.5 });
   const eggCello = sampled(Tone, 'cellos', new Tone.Filter(700, 'lowpass').connect(channels.accents), { volume: -14, attack: 1.2, release: 3 });
+  // A pure sine beep, for the satellite's ping and the pulsar's Morse.
+  const eggBeep = new Tone.Synth({ oscillator: { type: 'sine' }, envelope: { attack: 0.004, decay: 0.05, sustain: 0.8, release: 0.03 } }).connect(channels.accents);
+  eggBeep.volume.value = -30;
+  // The probe's playback: a note heard as if from far away (narrow band, long echo).
+  const eggRadio = sampled(Tone, 'vibes', new Tone.Filter(1400, 'bandpass').chain(new Tone.FeedbackDelay({ delayTime: '4n', feedback: 0.55, wet: 0.6 }), channels.accents), { volume: -16, release: 1.5 });
 
   // --- weather (landscape and ocean), on the ambience ("rain") layer: a rain hiss (muffled under the
   // sea), a wind bed that follows the wind, and distant thunder after each lightning flash. Quiet.
@@ -269,6 +274,36 @@ export function createEngine(Tone) {
         const low = 36 + ((root - 36) % 12); // the chord's root in octave 2
         eggCello.triggerAttackRelease(hz(low), 3.5, time, 0.5);
         eggCello.triggerAttackRelease(hz(low + 7), 3, time + 2.6, 0.4);
+      } else if (kind === 'astronaut') {
+        // A slow two-note float, high and soft.
+        eggChimes.triggerAttackRelease(up(third, 2), '1n', time, 0.18);
+        eggChimes.triggerAttackRelease(up(fifth, 2), '1n', time + 1.6, 0.15);
+      } else if (kind === 'satellite') {
+        // Two pings, like an old orbital beacon, on the chord's fifth.
+        for (let i = 0; i < 2; i++) eggBeep.triggerAttackRelease(up(fifth, 2), 0.09, time + i * 0.5, 0.5);
+      } else if (kind === 'station') {
+        eggVibes.triggerAttackRelease([up(root, 1), up(fifth, 1), up(third, 2)], '2n', time, 0.25);
+      } else if (kind === 'probe') {
+        // The melody's next note, played back from the golden record: the chord's third, far away.
+        eggRadio.triggerAttackRelease(up(third, 1), '4n', time, 0.5);
+      } else if (kind === 'flare') {
+        const low = 48 + ((root - 48) % 12);
+        eggCello.triggerAttackRelease([hz(low), hz(low + 7)], 4, time, 0.35);
+      } else if (kind === 'padlock') {
+        // A chime as each line of the constellation joins, climbing; the last one closes the lock.
+        const tones = [root, third, fifth, root + 12];
+        const last = detail.n === detail.of - 1;
+        eggChimes.triggerAttackRelease(up(last ? root + 12 : tones[detail.n % 4], 1), '4n', time, last ? 0.3 : 0.14);
+      } else if (kind === 'blackhole') {
+        const low = 36 + ((root - 36) % 12);
+        eggCello.triggerAttackRelease(hz(low), 6, time, 0.45);
+      } else if (kind === 'morse') {
+        // CT in Morse, starting 0.6 s in, on a high chord tone (the pulsar's ticks).
+        let t = time + 0.6;
+        for (const [on, d] of detail.steps) {
+          if (on) eggBeep.triggerAttackRelease(up(root, 3), d, t, 0.45);
+          t += d;
+        }
       } else if (kind === 'merkle') {
         // One chime per level as the tree builds, climbing chord tones; the root rings an octave up.
         const tones = [root, third, fifth, root + 12];

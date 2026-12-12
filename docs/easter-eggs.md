@@ -28,7 +28,7 @@ Status: **approved by the owner on 2026-12-12; nothing built yet.** It sits outs
 | S7 | **Padlock constellation** | Background stars briefly connect into a constellation shaped like the browser's TLS padlock, then fade. |
 | S8 | Deep-space probe | A small probe drifts past and plays the cert melody's next note back from its "golden record". |
 | S9 | Space station | A slow crossing with blinking running lights. |
-| S10 | Black hole | Rare: a dark lens bends the stars behind it; ordinary names nearby curve slightly as they pass. Never red names. |
+| S10 | Black hole | Rare: the sky round it bends, twists and drains into it; comets that come too close are swallowed. Ordinary names nearby are drawn in a little, never swallowed. Never red names. |
 | S11 | Pulsar Morse | The pulsar ticks briefly spell "CT" in Morse code; only an attentive listener will catch it. |
 
 ### Ocean
@@ -242,6 +242,35 @@ Approved by the owner on 2026-12-12.
   - Wind does not change how the names move; it moves only the seed sway, the clouds and the rain.
   - Safari not checked.
   - Open-Meteo's free tier is non-commercial only.
+
+## Batch 4, space (S4–S11) built (2026-12-12)
+
+Approved by the owner on 2026-12-12.
+
+- **Pool:** the space scene now picks from all its eggs by weight: UFO 3, satellite 1.5, astronaut 1, padlock 1, probe 1, station 1, solar flare 0.8, pulsar Morse 0.8, black hole 0.5 (rarest). The other scenes keep their main egg until their batches.
+- **S4 astronaut:** a white suit with a gold visor tumbles slowly across in about 40 s. Two high chimes.
+- **S5 satellite:** a body with two blue solar panels and a blinking beacon, about 22 s. Two pings a fifth apart.
+- **S9 space station:** a long truss, four pairs of gold panels, white and green running lights, about 38 s. A soft vibes chord.
+- **S8 probe:** a dish, a boom and a golden record. Halfway across, rings spread from it and it plays the third of the current chord through a radio-like filter and echo. Limitation: "the melody's next note" is the chord's third, not a note predicted from the stream.
+- **S6 solar flare:** a warm wash of light from one edge, about 7 s, with a cello fifth.
+- **S7 padlock constellation:** 13 stars in the upper sky (left or right side only, clear of the names) join line by line into a padlock, with a rising chime per line, hold, then fade.
+- **S11 pulsar Morse:** a pulsar flashes "CT" in Morse, with beeps on the key's root. Limitation: it is its own beeps, not the scene kit's pulsar sound.
+- **S10 black hole (owner-reviewed over several rounds):**
+  - Nothing is drawn on top. Each frame, an area of about 8× its radius is redrawn from the scene's own live sky through a warp that depends only on time:
+    - an inflow like water down a drain, so the area swallowed grows steadily and stars speed up as they near it;
+    - a twist that is strongest close in, so the inflow winds into spirals;
+    - a lens that stretches the sky outward round the shadow.
+  - The warp fades to nothing at the edge of that area, so there is no seam. The shadow's edge is soft: the sky darkens gradually into it.
+  - A comet whose head reaches the swallowed area is gone for good, and its tail follows it in (tested by aiming one at it).
+  - Ordinary names nearby are drawn in and swept round a little, never into the shadow. Red names are never touched.
+  - It stays still for its 18 s and fades in and out over 3 s.
+  - Earlier versions the owner rejected: a disc drawn like Saturn, a glowing sprite, a bright ring, and a patch fed back into itself that looked like added effects.
+  - Limitation: the background stars are one fixed picture, so stars it drew in fade back in as it fades out. Comets are truly removed.
+- **Tests:** 87 web tests pass, including the egg pool, crossing paths, timing envelopes, the padlock's shape, Morse timing and the black hole's warp (no seam at the edge, flowing in over time, turning faster close in, black inside).
+- **Measured in Chrome at 1440×900:** black hole 53–57 fps, station 60 fps, the rest 56–60 fps. No page errors. Each egg was seen in the scene; the astronaut, satellite, station and probe were also checked enlarged.
+- **Not done:**
+  - The egg sounds were not heard by anyone (checked by code path only).
+  - Safari not checked.
 
 ## Owner decisions (2026-12-12)
 

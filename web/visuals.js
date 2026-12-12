@@ -91,7 +91,7 @@ export function createField({ canvas, list, why, avoid = () => [], tod = null, e
     ctx.save();
     scene.frame(ctx, state, w, h, now);
     ctx.restore();
-    eggs?.draw(ctx, w, h, now, state.tod); // over the background, under every name
+    eggs?.draw(ctx, w, h, now, state.tod, sparks.all(), state); // over the background, under every name
     ctx.globalAlpha = 1;
     ctx.textBaseline = 'top';
     ctx.lineJoin = 'round';
@@ -102,6 +102,11 @@ export function createField({ canvas, list, why, avoid = () => [], tod = null, e
       const q = { ...scene.path(s.p, life, now) };
       let sc = q.scale ?? 1;
       let alpha = Math.min(1, age / 150) * (1 - life) ** 2.2 * (q.a ?? 1); // older names recede quickly
+      if (s.bend) {
+        // Passing near the black hole egg: pushed aside a little (never a red name).
+        q.x += s.bend.dx;
+        q.y += s.bend.dy;
+      }
       if (s.lift) {
         // Being beamed up: rise into the saucer, shrinking and fading.
         const k = s.lift.k * s.lift.k;
@@ -288,7 +293,7 @@ export function createField({ canvas, list, why, avoid = () => [], tod = null, e
     },
     // Switch the scene; live names stay where they are.
     setScene(name) {
-      eggs?.clear();
+      eggs?.clear(sparks.all());
       scene = SCENES[name] || SCENES[DEFAULT_SCENE];
       sparks.clear(); // paths belong to the scene that placed them
       if (!reduced && w && h) state = scene.build(w, h);

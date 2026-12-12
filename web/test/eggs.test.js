@@ -126,3 +126,69 @@ test('an 8-leaf tree dissolves before its freshest-picked leaves (under 1.5 s ol
   const tree = 3 * MERKLE_STEP_S + MERKLE_HOLD_S + MERKLE_FADE_S;
   assert.ok(1.5 + tree < SPARK_MS / 1000, `${1.5 + tree} s`);
 });
+
+test('the timer picks from the scene pool, main egg most often, and skips what cannot run', async () => {
+  const { POOL, pickEgg } = await import('../eggs.js');
+  let seed = 1;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const counts = {};
+  for (let i = 0; i < 6000; i++) {
+    const k = pickEgg('space', rnd);
+    counts[k] = (counts[k] ?? 0) + 1;
+  }
+  assert.deepEqual(Object.keys(counts).sort(), Object.keys(POOL.space).sort(), 'every space egg comes up');
+  assert.ok(Object.entries(counts).every(([k, n]) => k === 'ufo' || n < counts.ufo), 'the UFO is the most common');
+  assert.equal(pickEgg('landscape', rnd, (k) => k !== 'star'), null, 'nothing left: null, so the timer retries');
+  assert.equal(pickEgg('space', () => 0.999, (k) => k === 'morse'), 'morse');
+});
+
+test('crossings go fully across and finish', async () => {
+  const { crossAt } = await import('../eggs.js');
+  const p = { dir: -1, dur: 20, pad: 40, y0: 100, dy: 50, bob: 0, ph: 0 };
+  assert.equal(crossAt(p, 0, 1000).x, 1040);
+  assert.ok(Math.abs(crossAt(p, 20, 1000).x + 40) < 1e-9);
+  assert.equal(crossAt(p, 20, 1000).y, 150);
+  assert.ok(!crossAt(p, 19.9, 1000).done && crossAt(p, 20, 1000).done);
+});
+
+test('envelopes rise, hold and fall', async () => {
+  const { envelope } = await import('../eggs.js');
+  assert.equal(envelope(-1, 1, 2, 3), 0);
+  assert.equal(envelope(0.5, 1, 2, 3), 0.5);
+  assert.equal(envelope(2, 1, 2, 3), 1);
+  assert.equal(envelope(4.5, 1, 2, 3), 0.5);
+  assert.equal(envelope(9, 1, 2, 3), 0);
+});
+
+test('the padlock constellation joins real stars, arch then body then keyhole', async () => {
+  const { PADLOCK } = await import('../eggs.js');
+  for (const [i, j] of PADLOCK.lines) assert.ok(PADLOCK.stars[i] && PADLOCK.stars[j]);
+  const ys = PADLOCK.stars.map(([, y]) => y);
+  assert.equal(Math.min(...ys), 0, 'the top of the shackle');
+  assert.ok(PADLOCK.lines.length === 11);
+});
+
+test('the pulsar spells CT in Morse', async () => {
+  const { morse, morseOn } = await import('../eggs.js');
+  const dit = 0.1;
+  const steps = morse('CT', dit);
+  const pattern = steps.filter(([on]) => on).map(([, d]) => (d > dit * 1.5 ? '-' : '.')).join('');
+  assert.equal(pattern, '-.-.-'); // C = -.-.  T = -
+  const gaps = steps.filter(([on]) => !on).map(([, d]) => Math.round(d / dit));
+  assert.deepEqual(gaps, [1, 1, 1, 3], 'one dit inside a letter, three between letters');
+  assert.equal(morseOn(steps, 0.05), true);
+  assert.equal(morseOn(steps, 0.35), false);
+  assert.equal(morseOn(steps, 99), false);
+});
+
+test('the black hole: the sky flows inward over time, turning faster close in, unwarped at the edge', async () => {
+  const { lensMap, HOLE } = await import('../eggs.js');
+  const R = 40;
+  const big = R * HOLE.reach;
+  const edge = lensMap(big, R, 15);
+  assert.ok(Math.abs(edge.src - big) < 1e-9 && edge.turn === 0, 'no seam at the edge');
+  assert.ok(lensMap(R * 3, R, 10).src > lensMap(R * 3, R, 2).src, 'over time each ring shows sky from further out: the sky moves in');
+  assert.ok(lensMap(R * 2, R, 10).turn > lensMap(R * 4, R, 10).turn, 'inner rings turn more');
+  assert.equal(lensMap(R * 0.9, R, 5), null, 'inside the shadow is black');
+  assert.equal(lensMap(R * 1.1, R, 15) === null || lensMap(R * 1.1, R, 15).src > R * 1.1, true, 'near the shadow, sky from much further out');
+});

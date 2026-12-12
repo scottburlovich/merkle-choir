@@ -7,7 +7,7 @@ import { createApp } from './app.js';
 import { createField, truncate } from './visuals.js';
 import { createClock, daylight, elevation, locate, moonPhase } from './daytime.js';
 import { CLEAR, PRESETS, SEASONS, approach, driftOf, fromConditions, nextFlash, season } from './weather.js';
-import { MAIN, createEggTimer, createEggs, secretWord } from './eggs.js';
+import { MAIN, createEggTimer, createEggs, pickEgg, secretWord } from './eggs.js';
 import { glow } from './scenes.js';
 
 const Tone = window.Tone;
@@ -138,8 +138,8 @@ setInterval(() => {
   const now = performance.now();
   eggTimer.start(now);
   if (!eggTimer.due(now)) return;
-  const kind = MAIN[field.scene];
-  if (field.eggActive || (kind === 'star' && tod().day > 0.25) || !playEgg(kind, eggTimer.rare())) eggTimer.retry(now);
+  const kind = pickEgg(field.scene, Math.random, (k) => k !== 'star' || tod().day <= 0.25); // a shooting star needs night
+  if (!kind || field.eggActive || !playEgg(kind, eggTimer.rare())) eggTimer.retry(now);
   else eggTimer.done(now);
 }, 1000);
 

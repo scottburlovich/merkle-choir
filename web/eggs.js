@@ -33,6 +33,22 @@ export function createEggTimer(random = Math.random) {
 }
 
 // The newest words typed, matched against WORDS. Returns the scene to show, or null.
+// Every egg a scene can show, with how often it comes up relative to the others (batch 4). The main
+// egg stays the most common. pickEgg chooses one; `can(kind)` rules out what cannot run now.
+export const POOL = {
+  space: { ufo: 3, astronaut: 1, satellite: 1.5, flare: 0.8, padlock: 1, probe: 1, station: 1, blackhole: 0.5, morse: 0.8 },
+  ocean: { whale: 1 },
+  landscape: { star: 1 },
+  classic: { merkle: 1 },
+};
+export function pickEgg(scene, random = Math.random, can = () => true) {
+  const items = Object.entries(POOL[scene] ?? {}).filter(([k]) => can(k));
+  const total = items.reduce((a, [, wt]) => a + wt, 0);
+  let x = random() * total;
+  for (const [k, wt] of items) if ((x -= wt) < 0) return k;
+  return items.at(-1)?.[0] ?? null;
+}
+
 export function secretWord(buffer) {
   for (const word of Object.keys(WORDS)) if (buffer.endsWith(word)) return WORDS[word];
   return null;
@@ -107,6 +123,51 @@ export function nearest(sparks, seed, n) {
   const c = (s) => [s.box.x + s.box.w / 2, s.box.y + s.box.h / 2];
   const [sx, sy] = c(seed);
   return [...sparks].sort((a, b) => Math.hypot(c(a)[0] - sx, c(a)[1] - sy) - Math.hypot(c(b)[0] - sx, c(b)[1] - sy)).slice(0, n);
+}
+
+// A straight, slow crossing from one side to the other, with a gentle bob; dur in seconds.
+export function crossAt(p, t, w) {
+  const k = t / p.dur;
+  const x = p.dir > 0 ? -p.pad + k * (w + 2 * p.pad) : w + p.pad - k * (w + 2 * p.pad);
+  return { x, y: p.y0 + p.dy * k + Math.sin(t * 0.6 + p.ph) * p.bob, k, done: k >= 1 };
+}
+
+// A rise, hold and fade envelope (seconds): 0..1.
+export function envelope(t, rise, hold, fall) {
+  if (t < 0) return 0;
+  if (t < rise) return t / rise;
+  if (t < rise + hold) return 1;
+  return Math.max(0, 1 - (t - rise - hold) / fall);
+}
+
+// The padlock constellation (S7): star positions in units of its width, and the lines joining them,
+// drawn in order: the shackle's arch, then the body, then the keyhole.
+export const PADLOCK = {
+  stars: [[0.22, 0.5], [0.2, 0.28], [0.32, 0.08], [0.5, 0.0], [0.68, 0.08], [0.8, 0.28], [0.78, 0.5], [0.0, 0.5], [1.0, 0.5], [1.0, 1.1], [0.0, 1.1], [0.5, 0.72], [0.5, 0.9]],
+  lines: [[0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 6], [7, 8], [8, 9], [9, 10], [10, 7], [11, 12]],
+};
+export const PADLOCK_S = { draw: 2.6, hold: 3, fade: 1.8 };
+
+// Morse code (S11) for the pulsar: [on, seconds] steps, from a dit length.
+const CODE = { C: '-.-.', T: '-' };
+export function morse(text, dit = 0.11) {
+  const out = [];
+  [...text].forEach((ch, i) => {
+    if (i) out.push([false, dit * 3]);
+    [...CODE[ch]].forEach((m, j) => {
+      if (j) out.push([false, dit]);
+      out.push([true, m === '-' ? dit * 3 : dit]);
+    });
+  });
+  return out;
+}
+// Whether the Morse signal is on `t` seconds in.
+export function morseOn(steps, t) {
+  for (const [on, d] of steps) {
+    if (t < d) return on;
+    t -= d;
+  }
+  return false;
 }
 
 // --- drawing
@@ -322,6 +383,219 @@ export function drawWhale(ctx, x, y, pitch, dir, len, now, night, sprite) {
   }
 }
 
+// --- space eggs (batch 4): small, stylized silhouettes lit by a cool rim, nothing red.
+
+export function astronaut(ctx, x, y, rot, s) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+  ctx.scale(s, s);
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = 'rgba(30, 36, 52, 0.9)';
+  const suit = '#e6eaf1';
+  const limb = (x1, y1, x2, y2) => {
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = suit;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+  };
+  ctx.lineCap = 'round';
+  limb(-5, -2, -11, 6); // arms
+  limb(5, -2, 12, -6);
+  limb(-3, 9, -5, 19); // legs
+  limb(3, 9, 7, 18);
+  ctx.fillStyle = '#c9ced8'; // backpack
+  ctx.fillRect(-7, -9, 14, 16);
+  ctx.fillStyle = suit;
+  ctx.beginPath();
+  ctx.roundRect(-6, -7, 12, 17, 4);
+  ctx.fill();
+  ctx.beginPath(); // helmet
+  ctx.arc(0, -11, 6.5, 0, TAU);
+  ctx.fill();
+  const visor = ctx.createLinearGradient(-4, -14, 4, -8);
+  visor.addColorStop(0, '#f6d58a');
+  visor.addColorStop(1, '#8a6a2c');
+  ctx.fillStyle = visor;
+  ctx.beginPath();
+  ctx.ellipse(1, -11, 4.2, 3.2, 0, 0, TAU);
+  ctx.fill();
+  ctx.restore();
+}
+
+export function satellite(ctx, x, y, ang, now, sprite) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(ang);
+  ctx.fillStyle = '#2b4f86';
+  ctx.strokeStyle = '#7fa6d8';
+  ctx.lineWidth = 0.6;
+  for (const sx of [-1, 1]) {
+    ctx.fillRect(sx > 0 ? 7 : -23, -4, 16, 8);
+    ctx.beginPath();
+    for (let i = 1; i < 4; i++) {
+      const gx = (sx > 0 ? 7 : -23) + i * 4;
+      ctx.moveTo(gx, -4);
+      ctx.lineTo(gx, 4);
+    }
+    ctx.stroke();
+  }
+  ctx.fillStyle = '#d8c48a';
+  ctx.fillRect(-6, -5, 12, 10);
+  ctx.strokeStyle = '#cfd6e2';
+  ctx.beginPath();
+  ctx.moveTo(0, -5);
+  ctx.lineTo(0, -11);
+  ctx.stroke();
+  ctx.restore();
+  if (Math.floor(now / 1200) % 2 === 0 && now % 1200 < 160) sprite('#e9fff4', 6, x, y - 6, 0.9); // the beacon blinks
+}
+
+export function station(ctx, x, y, now, sprite) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.strokeStyle = '#b9c2d2';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(-62, 0);
+  ctx.lineTo(62, 0);
+  ctx.stroke();
+  for (const px of [-56, -40, 40, 56]) {
+    // solar wings, gold-brown
+    ctx.fillStyle = '#9c7a3c';
+    ctx.fillRect(px - 6, -26, 12, 22);
+    ctx.fillRect(px - 6, 4, 12, 22);
+    ctx.strokeStyle = 'rgba(40, 30, 10, 0.6)';
+    ctx.lineWidth = 0.5;
+    ctx.beginPath();
+    for (let i = 1; i < 5; i++) {
+      ctx.moveTo(px - 6, -26 + i * 4.4);
+      ctx.lineTo(px + 6, -26 + i * 4.4);
+      ctx.moveTo(px - 6, 4 + i * 4.4);
+      ctx.lineTo(px + 6, 4 + i * 4.4);
+    }
+    ctx.stroke();
+  }
+  ctx.fillStyle = '#dfe4ec';
+  for (const [mx, mw, mh] of [[-18, 26, 8], [10, 22, 7], [-2, 8, 16]]) ctx.fillRect(mx - mw / 2, -mh / 2, mw, mh);
+  ctx.fillStyle = '#eef1f6';
+  ctx.fillRect(-26, -3, 6, 6);
+  ctx.restore();
+  // Running lights: white strobe at the ends, green on the side.
+  if (now % 1500 < 120) sprite('#ffffff', 7, x - 62, y, 0.95);
+  if ((now + 750) % 1500 < 120) sprite('#ffffff', 7, x + 62, y, 0.95);
+  sprite('#7dffb0', 5, x + 10, y + 5, 0.5 + 0.4 * Math.sin(now * 0.004));
+}
+
+export function probe(ctx, x, y, rot, s) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+  ctx.scale(s, s);
+  ctx.strokeStyle = '#aeb6c4';
+  ctx.lineWidth = 0.8;
+  ctx.beginPath(); // booms
+  ctx.moveTo(0, 2);
+  ctx.lineTo(-28, 14);
+  ctx.moveTo(0, 2);
+  ctx.lineTo(24, 10);
+  ctx.moveTo(0, 0);
+  ctx.lineTo(0, -30);
+  ctx.stroke();
+  ctx.fillStyle = '#e8ebf0'; // dish, seen at an angle
+  ctx.beginPath();
+  ctx.ellipse(0, -6, 13, 5, 0, 0, TAU);
+  ctx.fill();
+  ctx.fillStyle = '#9aa3b2';
+  ctx.fillRect(-5, -2, 10, 7);
+  ctx.fillStyle = '#e0b24c'; // the golden record
+  ctx.beginPath();
+  ctx.arc(5, 2, 2.6, 0, TAU);
+  ctx.fill();
+  ctx.restore();
+}
+
+// The black hole (S10): the scene's own background, flowing into it. Nothing is painted on top; each
+// frame a wide area round the hole is redrawn from the live sky through a warp that depends only on
+// time, so the real stars and nebula drift inward along spirals and disappear into the black.
+// - Inflow like water down a drain: the picture at radius r shows the sky from s = sqrt(r^2 + 2kt),
+//   so the area swallowed grows steadily and stars move faster the closer they get.
+// - Swirl: the angle turned by time t grows close in, winding the inflow into spirals.
+// - A mild lens: light passing near is bent, stretching the sky outward round the shadow.
+// Each effect tapers to nothing at the edge of the area, so it meets the unwarped sky with no seam.
+// When it ends the warped area fades out over the plain sky.
+export const HOLE = { reach: 8, rings: 56, inflow: 0.45, spin: 1.1, lens: 1.25, fringe: 2 };
+// Where the picture at radius r comes from, t seconds in: {src, turn}, or null for the black.
+export function lensMap(r, R, t) {
+  const big = R * HOLE.reach;
+  const taper = Math.max(0, 1 - (r / big) ** 2) ** 2;
+  const E = HOLE.lens * R;
+  const src = Math.sqrt(r * r + 2 * HOLE.inflow * R * R * t * taper) - ((E * E) / r) * taper;
+  if (r <= R) return null;
+  // Near the shadow the bend is strong enough to smear a little sky into a thin ring (an Einstein
+  // ring) rather than cut to black; the fringe darkening hides it into the shadow.
+  // The twist is there from the start (so it reads at once) and winds tighter as time goes on.
+  return { src: Math.max(src, r * 0.03), turn: HOLE.spin * (1.5 + t) * (R / r) ** 1.5 * taper };
+}
+export function drawLens(ctx, cache, x, y, R, alpha, t) {
+  const m = ctx.getTransform().a; // device pixels per CSS pixel
+  const big = R * HOLE.reach;
+  const size = big * 2;
+  const canvas = (key) => {
+    if (!cache[key]) {
+      cache[key] = document.createElement('canvas');
+      cache[key].width = cache[key].height = Math.ceil(size * m);
+    }
+    const g = cache[key].getContext('2d');
+    g.setTransform(m, 0, 0, m, big * m, big * m); // origin at the hole, CSS px
+    return g;
+  };
+  const sg = canvas('src');
+  sg.clearRect(-big, -big, size, size);
+  sg.drawImage(ctx.canvas, (x - big) * m, (y - big) * m, size * m, size * m, -big, -big, size, size);
+  const g = canvas('work');
+  g.clearRect(-big, -big, size, size);
+  g.fillStyle = '#000000';
+  const { rings } = HOLE;
+  for (let i = rings; i >= 1; i--) {
+    const r1 = R + (big - R) * (i / rings) ** 1.8; // thinner rings close in, where it changes fast
+    const r0 = R + (big - R) * ((i - 1) / rings) ** 1.8;
+    const r = (r0 + r1) / 2;
+    const map = lensMap(r, R, t);
+    g.save();
+    g.beginPath();
+    g.arc(0, 0, r1 + 0.5, 0, TAU);
+    g.arc(0, 0, Math.max(0, r0 - 0.5), 0, TAU, true);
+    if (!map) {
+      g.fill('evenodd');
+    } else {
+      g.clip('evenodd');
+      const k = map.src / r;
+      g.rotate(-map.turn);
+      g.scale(k, k);
+      g.drawImage(cache.src, -big, -big, size, size);
+    }
+    g.restore();
+  }
+  // A soft edge: the sky darkens gradually into the shadow, as light there is bent away or redshifted.
+  const fr = R * HOLE.fringe;
+  const fringe = g.createRadialGradient(0, 0, R * 0.9, 0, 0, fr);
+  fringe.addColorStop(0, 'rgba(0, 0, 0, 1)');
+  fringe.addColorStop(0.25, 'rgba(0, 0, 0, 0.85)');
+  fringe.addColorStop(0.55, 'rgba(0, 0, 0, 0.4)');
+  fringe.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  g.fillStyle = fringe;
+  g.beginPath();
+  g.arc(0, 0, fr, 0, TAU);
+  g.fill();
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.drawImage(cache.work, x - big, y - big, size, size);
+  ctx.restore();
+}
+
 // sound(kind, detail): quiet in-key signatures, played by the engine (G7).
 export function createEggs({ glowSprite, sound = () => {}, random = Math.random }) {
   let egg = null;
@@ -362,8 +636,160 @@ export function createEggs({ glowSprite, sound = () => {}, random = Math.random 
       start.leaves = nearest(pool, pool[Math.floor(r() * pool.length)], n).sort((a, b) => a.box.x - b.box.x);
       start.hashes = Array.from({ length: n * 2 }, () => hex4(r));
       start.played = -1;
+    } else if (kind === 'astronaut') {
+      const dir = r() < 0.5 ? 1 : -1;
+      start.p = { dir, dur: 40, pad: 40, y0: h * (0.15 + r() * 0.35), dy: h * (r() - 0.5) * 0.25, bob: 6, ph: r() * TAU, spin: (r() < 0.5 ? 1 : -1) * (0.12 + r() * 0.1) };
+      sound('astronaut');
+    } else if (kind === 'satellite') {
+      const dir = r() < 0.5 ? 1 : -1;
+      start.p = { dir, dur: 22, pad: 30, y0: h * (0.06 + r() * 0.2), dy: h * 0.12 * (r() - 0.3), bob: 0, ph: 0 };
+      sound('satellite');
+    } else if (kind === 'station') {
+      const dir = r() < 0.5 ? 1 : -1;
+      start.p = { dir, dur: 38, pad: 80, y0: h * (0.08 + r() * 0.18), dy: h * 0.06, bob: 0, ph: 0 };
+      sound('station');
+    } else if (kind === 'probe') {
+      const dir = r() < 0.5 ? 1 : -1;
+      start.p = { dir, dur: 34, pad: 40, y0: h * (0.18 + r() * 0.3), dy: -h * 0.08, bob: 3, ph: r() * TAU };
+      start.sent = false;
+    } else if (kind === 'flare') {
+      start.from = { x: r() < 0.5 ? -w * 0.1 : w * 1.1, y: h * (0.1 + r() * 0.5) };
+      sound('flare');
+    } else if (kind === 'padlock') {
+      const size = Math.min(150, w * 0.14);
+      // Somewhere in the upper sky, clear of the centre where names start.
+      const x = r() < 0.5 ? w * (0.12 + r() * 0.18) : w * (0.66 + r() * 0.16);
+      start.lock = { x, y: h * (0.12 + r() * 0.22), size };
+      start.played = -1;
+    } else if (kind === 'blackhole') {
+      start.hole = { x: w * (0.2 + r() * 0.6), y: h * (0.2 + r() * 0.45), R: Math.min(40, w * 0.03), vx: 0 }; // still: the sky flows into one place
+      sound('blackhole');
+    } else if (kind === 'morse') {
+      start.steps = morse('CT');
+      start.at = { x: w * (0.15 + r() * 0.7), y: h * (0.08 + r() * 0.3) };
+      sound('morse', { steps: start.steps });
     } else return false;
     egg = start;
+    return true;
+  }
+
+  function drawSpace(ctx, e, t, now, w, h, sparks, scene) {
+    const spr = (c, rad, x, y, a) => {
+      ctx.globalAlpha = a;
+      ctx.drawImage(glowSprite(c, rad), x - rad, y - rad, rad * 2, rad * 2);
+      ctx.globalAlpha = 1;
+    };
+    if (e.kind === 'astronaut' || e.kind === 'satellite' || e.kind === 'station' || e.kind === 'probe') {
+      const c = crossAt(e.p, t, w);
+      const fade = Math.min(1, c.k * 12, (1 - c.k) * 12);
+      ctx.globalAlpha = fade;
+      if (e.kind === 'astronaut') {
+        spr('#cfd9ff', 26, c.x, c.y, 0.18 * fade);
+        ctx.globalAlpha = fade;
+        astronaut(ctx, c.x, c.y, t * e.p.spin, 1.1);
+      } else if (e.kind === 'satellite') satellite(ctx, c.x, c.y, -0.3 * e.p.dir, now, spr);
+      else if (e.kind === 'station') station(ctx, c.x, c.y, now, spr);
+      else {
+        probe(ctx, c.x, c.y, 0.2 * Math.sin(t * 0.2), 1.1);
+        // Halfway, it plays back a note from its golden record: rings spread from the dish.
+        if (!e.sent && c.k > 0.45) {
+          e.sent = t;
+          sound('probe');
+        }
+        if (e.sent) {
+          const u = t - e.sent;
+          for (let i = 0; i < 3; i++) {
+            const v = u - i * 0.5;
+            if (v < 0 || v > 2.5) continue;
+            ctx.globalAlpha = (1 - v / 2.5) * 0.5 * fade;
+            ctx.strokeStyle = '#ffe2a0';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.arc(c.x, c.y - 7, 8 + v * 30, 0, TAU);
+            ctx.stroke();
+          }
+        }
+      }
+      ctx.globalAlpha = 1;
+      return c.done;
+    }
+    if (e.kind === 'flare') {
+      const a = envelope(t, 1.4, 0.8, 5);
+      const g = ctx.createRadialGradient(e.from.x, e.from.y, 0, e.from.x, e.from.y, w * 0.9);
+      g.addColorStop(0, `rgba(255, 220, 150, ${0.55 * a})`);
+      g.addColorStop(0.4, `rgba(255, 204, 130, ${0.2 * a})`);
+      g.addColorStop(1, 'rgba(255, 196, 120, 0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+      return t > 7.2;
+    }
+    if (e.kind === 'padlock') {
+      const { draw, hold, fade } = PADLOCK_S;
+      const { x, y, size } = e.lock;
+      const at = ([u, v]) => [x + u * size, y + v * size];
+      const shown = (t / draw) * PADLOCK.lines.length;
+      const a = t < draw + hold ? 1 : Math.max(0, 1 - (t - draw - hold) / fade);
+      PADLOCK.stars.forEach((st) => {
+        const [sx, sy] = at(st);
+        spr('#dfe7ff', 6, sx, sy, 0.9 * a * Math.min(1, t * 2));
+      });
+      ctx.strokeStyle = '#b9c7ef';
+      ctx.lineWidth = 1;
+      PADLOCK.lines.forEach(([i, j], n) => {
+        const k = Math.min(1, Math.max(0, shown - n));
+        if (k <= 0) return;
+        if (n > e.played) {
+          e.played = n;
+          sound('padlock', { n, of: PADLOCK.lines.length });
+        }
+        const [x1, y1] = at(PADLOCK.stars[i]);
+        const [x2, y2] = at(PADLOCK.stars[j]);
+        ctx.globalAlpha = 0.5 * a;
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x1 + (x2 - x1) * k, y1 + (y2 - y1) * k);
+        ctx.stroke();
+      });
+      ctx.globalAlpha = 1;
+      return t > draw + hold + fade;
+    }
+    if (e.kind === 'blackhole') {
+      const life = 18;
+      const a = envelope(t, 3, life - 6, 3);
+      const { R } = e.hole;
+      const x = e.hole.x + e.hole.vx * t;
+      const y = e.hole.y;
+      const big = R * HOLE.reach;
+      e.cache ??= {};
+      drawLens(ctx, e.cache, x, y, R, a, t);
+      // What the hole has swallowed so far, for the scene: a comet whose head gets this close is gone.
+      scene.sink = { x, y, r: lensMap(R * 1.2, R, t).src };
+      // Ordinary names close by are drawn in and swept round a little, but never into the shadow;
+      // red names are never touched.
+      for (const s of sparks) {
+        if (s.kind === 'sus' || !s.box) continue;
+        const dx = s.box.x + s.box.w / 2 - x - (s.bend?.dx ?? 0);
+        const dy = s.box.y + s.box.h / 2 - y - (s.bend?.dy ?? 0);
+        const d = Math.hypot(dx, dy);
+        if (d < big && d > R * 1.8) {
+          const taper = (1 - (d / big) ** 2) ** 2;
+          const pull = Math.min((a * R * R * 1.4 * taper) / d, d - R * 1.8);
+          const sweep = (a * R * R * 0.8 * taper) / d;
+          s.bend = { dx: (-dx / d) * pull + (-dy / d) * sweep, dy: (-dy / d) * pull + (dx / d) * sweep };
+        } else delete s.bend;
+      }
+      const done = t > life;
+      if (done) delete scene.sink;
+      if (done) for (const s of sparks) delete s.bend;
+      return done;
+    }
+    if (e.kind === 'morse') {
+      // A pulsar flashing in time with its ticks.
+      const total = e.steps.reduce((acc, [, d]) => acc + d, 0);
+      const on = morseOn(e.steps, t - 0.6);
+      spr('#e6f0ff', on ? 14 : 4, e.at.x, e.at.y, on ? 0.95 : 0.4 * envelope(t, 0.6, total + 1, 1));
+      return t > total + 2.2;
+    }
     return true;
   }
 
@@ -487,12 +913,13 @@ export function createEggs({ glowSprite, sound = () => {}, random = Math.random 
       return egg?.kind ?? null;
     },
     play,
-    clear() {
+    clear(sparks = []) {
       if (egg?.target) delete egg.target.lift;
+      for (const s of sparks) delete s.bend;
       egg = null;
     },
     // Called each frame after the scene's background, before the names.
-    draw(ctx, w, h, now, tod) {
+    draw(ctx, w, h, now, tod, sparks = [], scene = {}) {
       if (!egg) return;
       const t = (now - egg.t0) / 1000;
       ctx.save();
@@ -507,7 +934,8 @@ export function createEggs({ glowSprite, sound = () => {}, random = Math.random 
           ctx.globalAlpha = 1;
         });
         done = p.done;
-      } else done = drawMerkle(ctx, egg, t);
+      } else if (egg.kind === 'merkle') done = drawMerkle(ctx, egg, t);
+      else done = drawSpace(ctx, egg, t, now, w, h, sparks, scene);
       ctx.restore();
       if (done) egg = null;
     },

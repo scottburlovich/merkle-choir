@@ -172,7 +172,7 @@ const space = {
       launchComet(st, w, h, now);
       st.nextComet = now + COMET_MS + 10000 + st.r() * 20000;
     }
-    st.comets = st.comets.filter((c) => now - c.born < COMET_MS);
+    st.comets = st.comets.filter((c) => now - c.born < COMET_MS && !c.gone);
     for (const c of st.comets) {
       const t = now - c.born;
       const x = c.x + c.vx * t;
@@ -183,6 +183,21 @@ const space = {
       const n = Math.hypot(c.vx, c.vy);
       const tx = x - (c.vx / n) * len;
       const ty = y - (c.vy / n) * len;
+      // Swallowed by the black hole egg (S10): the head is gone where it fell in, and the tail
+      // follows it in, so only the part not yet there is drawn. It never comes back out.
+      const sink = st.sink;
+      if (!c.eaten && sink && Math.hypot(x - sink.x, y - sink.y) < sink.r) c.eaten = { x, y, t };
+      let hx = x;
+      let hy = y;
+      if (c.eaten) {
+        const left = len - n * (t - c.eaten.t);
+        if (left <= 0) {
+          c.gone = true;
+          continue;
+        }
+        hx = c.eaten.x;
+        hy = c.eaten.y;
+      }
       const grad = ctx.createLinearGradient(x, y, tx, ty);
       grad.addColorStop(0, `rgba(200, 230, 255, ${0.45 * fade})`);
       grad.addColorStop(1, 'rgba(200, 230, 255, 0)');
@@ -193,10 +208,11 @@ const space = {
         ctx.globalAlpha = a;
         ctx.lineWidth = wd;
         ctx.beginPath();
-        ctx.moveTo(x, y);
+        ctx.moveTo(hx, hy);
         ctx.lineTo(tx, ty);
         ctx.stroke();
       }
+      if (c.eaten) continue;
       sprite(ctx, '#cfe8ff', 14, x, y, 0.7 * fade);
       sprite(ctx, '#ffffff', 3, x, y, fade);
     }
