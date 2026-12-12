@@ -1,9 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { degree, STRONG_DEGREES } from '../pitch.js';
 import {
   createScheduler, density, expired, POOL_MAX, FRESH_MS, MAX_EVENT_AGE_MS, SOUR_EVERY_MS, ACCENT_COOLDOWN,
-  DENSITY_MIN, DENSITY_MAX,
+  DENSITY_MIN, DENSITY_MAX, placement,
 } from '../sched.js';
 
 // Small seeded PRNG (mulberry32) so failures reproduce.
@@ -48,12 +47,16 @@ test('playback rate follows density, far below the supply', () => {
   const sc = createScheduler({ random: rng(2) });
   let played = 0;
   let slots = 0;
+  let want = 0;
   for (let tick = 0; tick < 400; tick++) {
     const t = tick * 500;
     sc.ingest(ev({ notes: [note(), note(), note(), note()], issuances: 100 }), t); // 200/s
-    for (let i = 0; i < 3; i++, slots++) if (sc.slot(slots * 2 + 1, t + i * 170)) played++;
+    for (let i = 0; i < 3; i++, slots++) {
+      want += density(200) * placement(slots); // every position in the bar, in turn
+      if (sc.slot(slots, t + i * 170)) played++;
+    }
   }
-  const want = density(200);
+  want /= slots;
   assert.ok(Math.abs(played / slots - want) < 0.06, `played ${played / slots} want ~${want}`);
 });
 
@@ -172,41 +175,68 @@ test('clear() empties the pool', () => {
   assert.equal(sc.slot(1, 1), null);
 });
 
-// Names whose degree does / does not fit a strong beat.
-function namesBy(strong, n) {
-  const out = [];
-  for (let i = 0; out.length < n; i++) {
-    const d = `beat${i}.example`;
-    if (STRONG_DEGREES.has(degree(d)) === strong) out.push(d);
-  }
-  return out;
-}
+const G = [55, 59, 62]; // G major
 
-test('a strong beat picks a fitting note instead of going silent', () => {
-  const [weak] = namesBy(false, 1);
-  const [strong] = namesBy(true, 1);
-  for (let k = 0; k < 50; k++) {
-    const sc = createScheduler({ random: rng(10 + k) });
-    sc.ingest(ev({ notes: [{ ...note(), d: weak }, { ...note(), d: strong }], issuances: 1e5 }), 0);
-    const r = sc.slot(0, 1);
-    if (r) assert.equal(r.item.d, strong);
+test('notes follow the harmony: chord tones on strong beats, the root at the phrase cadence', () => {
+  const harmony = (i) => ({ chord: G, phase: (i % 64) / 64 });
+  const sc = createScheduler({ random: always, harmony });
+  const notes = Array.from({ length: 8 }, (_, i) => ({ ...note(), d: `beat${i}.example` }));
+  sc.ingest(ev({ notes }), 0);
+  const strong = sc.slot(4, 1);
+  assert.ok([7, 11, 2].includes(strong.midi % 12), `strong beat on a G chord tone (${strong.midi})`);
+  const weak = sc.slot(5, 1);
+  assert.ok([2, 4, 6, 9, 11].includes(weak.midi % 12), `weak beat in D major pentatonic (${weak.midi})`);
+  const cadence = sc.slot(60, 1);
+  assert.equal(cadence.midi % 12, 7, 'phrase ends on the root');
+});
+
+test('accents take a chord tone from the harmony, so they vary with the music', () => {
+  const sc = createScheduler({ random: always, harmony: () => ({ chord: G, phase: 0.3 }) });
+  const pcs = new Set();
+  for (let i = 0; i < 30; i++) {
+    sc.ingest(ev({ accents: [{ ...accent(), d: `acc${i}.example` }] }), i * 100);
+    const r = sc.slot(i * 4 + 1, i * 100 + 1);
+    assert.equal(r.type, 'accent');
+    assert.ok([7, 11, 2].includes(r.midi % 12), `chord tone (${r.midi})`);
+    pcs.add(r.midi % 12);
   }
-  // only non-fitting notes: the strong beat is silent and the note stays for a later slot
+  assert.ok(pcs.size > 1, 'more than one tone');
+});
+
+test('a strong beat never goes silent for want of a fitting note', () => {
   const sc = createScheduler({ random: always });
-  sc.ingest(ev({ notes: [{ ...note(), d: weak }] }), 0);
-  assert.equal(sc.slot(0, 1), null);
-  assert.equal(sc.slot(1, 2)?.item.d, weak);
+  sc.ingest(ev({ notes: [note()] }), 0);
+  assert.equal(sc.slot(0, 1)?.type, 'note');
 });
 
 test('extra() adds a quieter note, never an accent, and never the same issuance twice', () => {
   const sc = createScheduler({ random: always });
   sc.ingest(ev({ notes: [note(), note()], accents: [accent()] }), 0);
-  const first = sc.slot(1, 1);
+  const first = sc.slot(4, 1);
   assert.equal(first.type, 'accent');
-  const second = sc.extra(1, 1);
+  const second = sc.extra(4, 1);
   assert.equal(second.type, 'note');
-  const third = sc.extra(1, 1);
+  const third = sc.extra(4, 1);
   assert.notEqual(third.item, second.item);
-  assert.equal(sc.extra(1, 1), null, 'only accents are left');
-  assert.ok(Math.abs(second.velocity - 0.7 * (0.55 + 0.35 * Math.sin(Math.PI / 64))) < 1e-9, 'quieter by 0.7');
+  assert.equal(sc.extra(4, 1), null, 'only accents are left');
+  assert.ok(Math.abs(second.velocity - 0.7 * (0.55 + 0.35 * Math.sin((4 * Math.PI) / 64))) < 1e-9, 'quieter by 0.7');
+});
+
+test('extra() dyads land on the beat only', () => {
+  const sc = createScheduler({ random: always });
+  sc.ingest(ev({ notes: [note(), note(), note()] }), 0);
+  for (const i of [1, 2, 3, 5, 6, 7]) assert.equal(sc.extra(i, 1), null);
+  assert.ok(sc.extra(8, 1));
+});
+
+test('notes favour the beat, and every second bar ends with a breath', () => {
+  for (let bar = 0; bar < 4; bar++) {
+    for (let s = 0; s < 12; s++) {
+      const i = bar * 16 + s;
+      if (s % 4 === 0) assert.equal(placement(i), 1);
+      else assert.ok(placement(i) < (s % 2 === 0 ? 1 : placement(i - 1)));
+    }
+  }
+  for (let i = 28; i < 32; i++) assert.ok(placement(i) <= 0.15 && placement(i + 32) <= 0.15);
+  for (let i = 12; i < 16; i++) assert.ok(placement(i) > 0.15, 'odd bars run on');
 });

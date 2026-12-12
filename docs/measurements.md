@@ -162,3 +162,206 @@ Other checks:
 ### Owner review: overlapping names
 
 Feedback: the names overlapped and blended together. Placement now tries up to 30 random spots and takes the first whose padded text box touches no other name. If there is none, ordinary names under the chosen spot leave early (nearly faded ones first, red ones never). Older names also fade sooner, and each ordinary name has an outline in the background colour. Measured in a 1168×553 pane over 22 one-second samples: about 17 overlapping pairs on average before, 0 after, with about 26 names on screen instead of about 45.
+
+### Owner review: scenes, motion and sound (in progress, not yet approved)
+
+The page now has four scenes (space, landscape, ocean, classic). Each has its own backdrop, its own name motion and its own sound kit and groove.
+
+**Motion.** Owner feedback: names looked like columns. Each scene now gives a name its own path:
+- **Space:** names emerge from a vanishing point.
+- **Landscape:** names wander like fireflies.
+- **Ocean:** names rise like bubbles.
+
+Placement predicts every live name's path at 8 points over its life and avoids the page's panels. Overlapping pairs were 0 in each scene's steady state.
+
+The ocean scene ran at 44–49 fps until tilted text was removed (−15 fps measured with the tilt on and off). Space ran at 37–40 fps once the pane grew to 1312×1258, against 60 fps at the earlier, smaller pane size; the cause was not isolated.
+
+Owner feedback also noted that space has no shooting stars, so they were replaced with comets and novas.
+
+**Rhythm.** Owner feedback: the beats sounded random, not rhythmic. That was accurate: extra hits were chosen at random per step. The drums now follow composed 16-step patterns (`web/beat.js`). Activity only chooses which of 3 patterns plays, and only at the start of a bar. Fills land on phrase ends. Unit tests cover determinism and bar-only changes.
+
+**Distortion in space.** The bus level before the limiter was low (about −23 dB on the meter), so the bus was not clipping. Tone reported 4 dropped notes in 12 s, from overlapping pad chords; after the fix there were 0 in 36 s across all scenes. Changes:
+- Kick and sub bass made less extreme.
+- Reverb input high-passed at 250 Hz.
+- Audio buffer raised from 5.3 ms to 21.3 ms with `latencyHint: 'playback'`.
+- Retired kits disposed rather than left processing.
+
+Chrome's glitch counter (`playoutStats`) is not available in the pane, so crackle could not be measured directly. The owner still heard distortion after the first round, before the buffer and disposal changes; whether those fixed it is not yet confirmed by ear.
+
+**Samples (owner-approved architecture change).** Owner feedback: "instruments sound cheap" and "drums don't hit right". Recorded samples come from two CC0 libraries, pinned to fixed commits: VCSL `c1ea7bc` and VSCO-2-CE `4403009`. `docker compose run --rm samples` fetches 239 files listed in `tools/samples/manifest.json`, trims leading silence, normalises them and encodes them to 3.50 MB of mono MP3. `NOTICE` credits both libraries.
+
+Pitch is measured per sample:
+- **VCSL instruments and the VSCO sections and flute:** they measured +12 semitones from their file names (the libraries number octaves one lower), so they were renamed.
+- **FM piano and solo violin:** they measured correct.
+- **Bells, glockenspiel and contrabass:** they can't be measured (inharmonic or too low), so they take their library's convention from the manifest.
+
+Chrome decodes the drum hits with onsets at 0.1–1.0 ms, so MP3 encoder delay is trimmed. Safari was not checked.
+
+**Melody.** Owner feedback: the melody felt aimless. Notes now follow the scene's chord progression:
+- Strong beats land on chord tones.
+- Notes between them stay in D major pentatonic.
+- Phrases arc over 4 bars and resolve to the root.
+- Each voice moves to the octave nearest its previous note.
+
+Unit tests cover chord tones, the cadence, range, and fewer than 20 leaps over a fifth in 400 notes.
+
+Measured in the pane, 12 s per scene after a 6 s settle (pre-limiter level, 20 ms samples):
+
+| Scene | Max | p95 | Median | Lateness |
+|---|---|---|---|---|
+| Space | −29.9 dB | −32.3 dB | −37.7 dB | 0 |
+| Ocean | −27.7 dB | −30.3 dB | −35.8 dB | 0 |
+| Landscape | −22.6 dB | −25.2 dB | −34.9 dB | 0 |
+| Classic | −22.7 dB | −27.4 dB | −35.8 dB | 0 |
+
+No page errors and no dropped-note warnings.
+
+**Classic: "a loud bell is dominating" (owner).** Cause: samples were peak-normalised, so long-ringing instruments carried far more energy than plucks. Measured over the first second, the vibraphone (classic's "other" voice, bell-like and frequent) was −7.8 dBFS RMS against −20.4 for the harp and −15.6 for the marimba, about 12 dB hotter.
+
+Fix:
+- Pitched samples are now loudness-normalised to −20 dBFS RMS over their first second, with peaks capped at −1 dBFS.
+- Hits stay peak-normalised.
+- Levels are set by role: lead voices −4 dB, secondary voices −12 dB, tubular bell −18 dB through a 3 kHz lowpass, hand chimes −20 dB.
+
+Classic, layers isolated with the suspicious slider down: accents peak at −51.6 dB over 20 s, voices at −34.1 dB over 10 s. An earlier attempt to isolate the accents had left the suspicious layer playing; those readings were discarded.
+
+**Classic: "the bell is harsh, only ever one tone; the beat is too quiet" (owner).**
+- **Bell:** the tubular bell (a fixed D4) is removed from the kit and from the sample bundle, now 3.18 MB. Accents of every kind now take a chord tone from the current harmony, picked by the name's hash (unit-tested), and play on hand chimes behind a 4 kHz lowpass in classic.
+- **Drums:** all drum hits in all kits are 5 dB louder.
+
+Classic, layers isolated (suspicious layer slider down), 10 s each:
+
+| Layer | Max | p95 | Median |
+|---|---|---|---|
+| Beat | −21.9 dB | −31.8 dB | −50.3 dB |
+| Voices | −31.5 dB | −37.7 dB | −45.9 dB |
+| Accents | −54.7 dB | −55.7 dB | −60.8 dB |
+
+No errors.
+
+**"The beat fades out at certain points then comes back" (owner).** There were two causes.
+- **Ducking:** the drums ducked to 30% under every suspicious chord and took 2.5 s to recover. With red names every few seconds, the beat kept dipping. The duck is removed.
+- **Weak beat 4:** with the beat isolated, the p95 level per beat showed beat 4 (snare and hats only) about 17 dB under the downbeat, so every bar seemed to fade on its last beat. The backbeat came up in every kit (snare, clap, rim, cajon slap), and classic gained a soft pickup kick on the "and" of 4.
+
+Classic, p95 level per beat (1 / 2 / 3 / 4), over 16 s:
+
+| | Beat 1 | Beat 2 | Beat 3 | Beat 4 |
+|---|---|---|---|---|
+| Before | −22 | −25 | −22 | −41 |
+| After | −26.4 | −28.9 | −27.4 | −31.1 |
+
+The "before" row is the loudest level per quarter of each bar over 20 s, not p95, so it is only roughly comparable with "after". After the backbeat change, landscape measured −30.0 / −30.6 / −29.4 / −31.0 and ocean −30.3 / −32.9 / −30.1 / −35.1. Space dips on beats 2 and 4 (−40) by design: its half-time groove has only hats there.
+
+**"The suspicious sound is inaudible, at least in classic" (owner).** Measured in classic with layers isolated, the suspicious layer peaked at −32.9 dB, against −22.4 for the beat (after drums +5 dB and the louder backbeat) and −31.1 for the voices. It was also low (B2–F#3 under a 700 Hz lowpass), where the kick and upright bass sit.
+
+Changes:
+- Chord +8 dB and sting +8 dB.
+- Lowpass opened to 1.4 kHz.
+- The octave B3 added on top of the same B minor chord.
+- Polyphony 12, since a 4-note chord rings about 4.1 s and chords can come 4 s apart.
+
+After: suspicious −21.0 dB max (p99 −23.7), beat −22.3, voices −32.8. No dropped-note warnings, no errors.
+
+**"The suspicious sounds are jarring; listen to each scene and fix all the issues" (owner).** The measurements below are meters, not listening: a 4096-point FFT after the mastering EQ, banded and averaged, with each layer isolated.
+
+Before, the problems in every scene were:
+- The cert melody sat 7–12 dB under the beat.
+- The bass and low-mids sat 10–20 dB over presence (4–8 kHz) and air.
+- The drone overlapped the bass line under 150 Hz.
+- The suspicious chord fired off the grid, always as B minor (clashing under A and G), with a buzzy, sudden attack.
+
+Changes:
+- **Suspicious:**
+  - It now enters on the next 8th note.
+  - It takes the darker side of the chord being played: the relative minor, or the chord itself if already minor.
+  - It is voiced in the mids over one low root, swells in (0.6 s attack) through a 24 dB/oct lowpass at 1.8 kHz, and sits at −8 dB.
+  - The sting is a soft fifth from the same chord.
+  - Tested: `darkOf` stays in key and in range.
+- **Mix:**
+  - Fixed trims under the mixer: voices +7 dB, accents +3, beat −2.
+  - Master EQ: low −2 dB, high +3 dB.
+  - Drone high-passed at 140 Hz.
+  - Rain, cricket and wind beds +6 to +8 dB.
+- **Space:** reverb decay per scene (landscape 2 s, classic 3.5, ocean 4.5, space 9), so a campfire is not in a cathedral.
+
+After, max levels in dB:
+
+| Scene | Voices | Beat | Suspicious |
+|---|---|---|---|
+| Classic | −26.8 | −28.5 | −33.2 |
+| Space | −32.8 | −33.7 | −35.0 |
+| Ocean | −33.6 | −26.3 | — |
+| Landscape | −28.2 | −31.9 | — |
+
+- The suspicious layer now sits under the melody but in the mids, where nothing else is.
+- Mid band is now the loudest in the full mix in every scene.
+- No dropped notes, warnings or errors.
+
+Limitations:
+- Presence and air are still about 15–20 dB under the mids. That is the character of these sampled instruments. It was not EQ'd further, to avoid harshness.
+- Landscape crickets measure about −74 dB: present only as a faint texture.
+- Not checked: Safari, frame rate after these changes, and how a real listener rates any of it.
+
+**"Still issues": all scenes, suspicious sound, melody and instruments, overall mix; worst is "sounds artificial" (owner).** Drums were not flagged.
+
+Sources of the artificial sound found in the code:
+- Every scene's drone was a static oscillator pad (fat triangle, saw or sine) that ignored the chord changes.
+- The suspicious swell was an oscillator synth.
+- Ocean's bass was a triangle synth.
+- The melody fell on any 16th with equal chance, with dyads on random 16ths, perfectly on the grid at a flat dynamic.
+
+Changes:
+- **String section:** sampled cellos (root and fifth, D2–C#3) and violins (third and fifth above middle C) play each bar's chord in every scene, replacing the four synth drones. The level is set per scene. Tested: `padVoicing`.
+- **Suspicious:** the same sampled strings swell into the darker chord. The sting is one low cello note.
+- **Ocean bass:** the sampled upright through a 380 Hz lowpass.
+- **Melody placement:** notes land on the beat with the full density share, the other 8ths 0.75, the 16ths between 0.35. The last beat of every second bar rests (0.15), so phrases breathe. Dyads come on the beat only, and on-beat notes are played a little stronger. Tested: `placement` and the dyad rule. Two scheduler tests were updated to the new rule, not loosened: the density test now expects density × placement per slot, and the dyad test uses a beat slot.
+- **Played feel:** each note lands 0–12 ms behind the grid with ±12% velocity.
+
+After, levels in dB (10 s, layers isolated):
+
+| Scene | Voices p95 | Strings p95 | Suspicious p95 / max |
+|---|---|---|---|
+| Classic | −36.7 | −44.0 | −35.5 / −31.8 |
+| Ocean | −37.1 | −44.0 | −35.4 / −31.7 |
+| Landscape | −34.8 | −47.3 | — |
+
+No dropped notes, warnings or errors.
+
+Not verified:
+- Whether it now sounds natural to a listener.
+- Safari.
+- Frame rate.
+- The space scene's synth kick, sub bass, pulsar ticks, sonar and bubbles are still synthesised. They were kept as space and underwater sound effects, and drums were not flagged.
+
+**"The voices are still unbalanced" (owner).** Earlier passes set levels from peak meters, which do not track loudness across instrument types. This pass gain-stages the four cert voices in every scene by measured loudness.
+
+Method:
+- With the live melody silenced and only the voices bus open, each voice played the same 12-note D-pentatonic phrase in its register (B3–F#4 for letsencrypt and other, B4–F#5 for google, A2–E3 for the strings voice) at velocity 0.7, 0.35 s apart.
+- The measurement integrates K-weighted energy over 6.5 s at the master analyser: notes, tails, effects and reverb included. K-weighting is approximated as a 60 Hz 2nd-order highpass plus a +4 dB shelf above 1.5 kHz.
+- Repeatability: within 0.2 dB across runs.
+- Every voice was set to the same −51 dB on this probe, so scenes also match one another.
+
+| Scene | Voice | Before (dB) | Volume before → after | After (dB) |
+|---|---|---|---|---|
+| Classic | marimba (letsencrypt) | −49.9 | −4 → −5 | −51.2 |
+| Classic | harp (google) | −47.7 | −4 → −7.5 | −50.8 |
+| Classic | violins (digicert, sectigo) | −58.5 | −12 → −4.5 | −50.9 |
+| Classic | vibes (other) | −59.6 | −12 → −3.5 | −51.3 |
+| Space | vibes / glass / cellos / glock | −53.5 / −51.8 / −50.1 / −55.6 | −6 / −8 / −12 / −16 → −3.5 / −7 / −13 / −11.5 | −50.5 / −50.4 / −50.7 / −51.4 |
+| Ocean | epiano / kalimba / cellos / vibes | −54.3 / −49.9 / −49.1 / −59.2 | −4 / −4 / −12 / −12 → −0.5 / −5 / −14 / −4 | −51.0 / −52.3 / −51.3 / −50.9 |
+| Landscape | strum / harp / fiddle / flute | −48.7 / −48.1 / −64.2 / −60.9 | −4 / −4 / −12 / −12 → −6.5 / −7 / +1 / −2 | −51.4 / −51.4 / −51.1 / −51.2 |
+
+Spread between the loudest and quietest voice:
+
+| Scene | Before | After |
+|---|---|---|
+| Classic | 11.9 dB | 0.5 dB |
+| Space | 5.5 dB | 1.0 dB |
+| Ocean | 10.1 dB | 1.4 dB |
+| Landscape | 16.1 dB | 0.3 dB |
+
+The probe hooks onto `window.__choir.engine`, which is exposed for these checks.
+
+Limitations:
+- The approximated K-weighting is not a certified LUFS meter.
+- Equal loudness is the reference starting point. Any deliberate lead/support balance is a choice still open to the owner.

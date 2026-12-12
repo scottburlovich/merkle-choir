@@ -18,6 +18,14 @@
     <span class="badge demo hidden" id="demo">DEMO: synthetic data</span>
     <span class="badge down" id="badge" role="status">connecting…</span>
   </div>
+  <label class="scene-pick">scene
+    <select id="scene">
+      <option value="space">space</option>
+      <option value="landscape">landscape</option>
+      <option value="ocean">ocean</option>
+      <option value="classic">classic</option>
+    </select>
+  </label>
 
   <!-- Used instead of the canvas when the visitor prefers reduced motion. -->
   <main class="lab player">
@@ -45,6 +53,7 @@
     <label for="m-accents">accents</label><input id="m-accents" data-layer="accents" type="range" min="-40" max="6" value="0"><button data-mute="accents" aria-pressed="false" aria-label="mute accents">mute</button>
     <label for="m-sus">suspicious</label><input id="m-sus" data-layer="sus" type="range" min="-40" max="6" value="0"><button data-solo="sus" aria-pressed="false" aria-label="solo suspicious">solo</button>
     <label for="m-drone">drone</label><input id="m-drone" data-layer="drone" type="range" min="-40" max="6" value="0"><button data-mute="drone" aria-pressed="false" aria-label="mute drone">mute</button>
+    <label for="m-beat">beat</label><input id="m-beat" data-layer="beat" type="range" min="-40" max="6" value="0"><button data-mute="beat" aria-pressed="false" aria-label="mute beat">mute</button>
     <button id="pause" aria-pressed="false" disabled>pause</button><button id="retry" class="hidden">retry now</button><a href="events.html">event log</a>
   </section>
 

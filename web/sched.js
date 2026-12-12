@@ -1,6 +1,6 @@
 // Scheduler: plain logic, no Tone and no DOM, so it runs under node --test.
 // The server's sample is a menu, not a queue: most candidates are deliberately dropped.
-import { degree, midiFor, STRONG_DEGREES } from './pitch.js';
+import { melodyNote } from './pitch.js';
 
 export const BPM = 84;
 export const SLOTS_PER_SEC = (BPM / 60) * 4; // 16th notes: 5.6 slots/s
@@ -23,13 +23,26 @@ export function density(rate) {
   return Math.min(DENSITY_MAX, Math.max(DENSITY_MIN, d));
 }
 
+// Where in the bar a note may land, as a share of density: on the beat, then the 8ths, seldom the
+// 16ths between; the last beat of every second bar mostly rests, so phrases breathe. Notes on any
+// 16th with equal chance sounded generated.
+export function placement(index) {
+  if (index % 32 >= 28) return 0.15;
+  const s = index % 4;
+  return s === 0 ? 1 : s === 2 ? 0.75 : 0.35;
+}
+
 // Same rule for notes, accents and sus.
 export function expired(item, now) {
   const waited = now - item.arrived;
   return waited > FRESH_MS || item.a + waited > MAX_EVENT_AGE_MS;
 }
 
-export function createScheduler({ random = Math.random } = {}) {
+// harmony(index) -> { chord: [midi...], phase: 0..1 through the 4-bar phrase }; the page passes the
+// current scene's groove so notes follow its chords.
+const D_MAJOR = { chord: [50, 54, 57], phase: 0 };
+
+export function createScheduler({ random = Math.random, harmony = () => D_MAJOR } = {}) {
   let pool = [];
   let rate = 0;
   let cooldown = 0;
@@ -39,8 +52,7 @@ export function createScheduler({ random = Math.random } = {}) {
     pool = pool.filter((c) => !expired(c, now));
   };
 
-  // Strong beats only take degrees 1, 3 and 5: pick among the notes that fit rather than bend one.
-  const fitting = (index, notes) => (index % 4 === 0 ? notes.filter((c) => STRONG_DEGREES.has(degree(c.d))) : notes);
+  const last = {}; // previous note per CA voice, for smooth lines
 
   // Uniform among candidates, which keeps the server's per-CA mix; the chosen item leaves the pool.
   const take = (candidates) => {
@@ -49,13 +61,14 @@ export function createScheduler({ random = Math.random } = {}) {
     return item;
   };
 
-  // 4-bar swell (64 slots).
-  const noteAction = (item, index, gain) => ({
-    type: 'note',
-    item,
-    midi: midiFor(item.d, item.ca),
-    velocity: gain * (0.55 + 0.35 * Math.sin(((index % 64) / 64) * Math.PI)),
-  });
+  // Pitch follows the harmony; loudness swells over the 4-bar phrase (64 slots).
+  const noteAction = (item, index, gain) => {
+    const { chord, phase } = harmony(index);
+    const midi = melodyNote(item.d, item.ca, chord, index % 4 === 0, last[item.ca], phase);
+    last[item.ca] = midi;
+    const lean = index % 4 === 0 ? 1 : 0.82; // a player leans on the beat
+    return { type: 'note', item, midi, velocity: gain * lean * (0.55 + 0.35 * Math.sin(((index % 64) / 64) * Math.PI)) };
+  };
 
   return {
     get size() {
@@ -100,9 +113,9 @@ export function createScheduler({ random = Math.random } = {}) {
     // so each issuance is played and drawn at most once.
     slot(index, now) {
       purge(now);
-      if (pool.length === 0 || random() >= density(rate)) return null;
+      if (pool.length === 0 || random() >= density(rate) * placement(index)) return null;
 
-      const notes = fitting(index, pool.filter((c) => c.kind === 'note'));
+      const notes = pool.filter((c) => c.kind === 'note');
       const accents = pool.filter((c) => c.kind === 'accent');
       const useAccent = accents.length > 0 && (cooldown === 0 || notes.length === 0);
       const candidates = useAccent ? accents : notes;
@@ -111,17 +124,18 @@ export function createScheduler({ random = Math.random } = {}) {
 
       if (item.kind === 'accent') {
         cooldown = ACCENT_COOLDOWN;
-        return { type: 'accent', item };
+        const { chord, phase } = harmony(index);
+        return { type: 'accent', item, midi: melodyNote(item.d, 'other', chord, true, undefined, Math.min(phase, 0.8)) };
       }
       cooldown = Math.max(0, cooldown - 1);
       return noteAction(item, index, 1);
     },
 
-    // A second, quieter note in the same slot (a dyad), never an accent. Call after slot().
+    // A second, quieter note in the same slot (a dyad, on the beat only), never an accent. Call after slot().
     extra(index, now) {
       purge(now);
-      if (random() >= density(rate) * EXTRA_SHARE) return null;
-      const notes = fitting(index, pool.filter((c) => c.kind === 'note'));
+      if (index % 4 !== 0 || random() >= density(rate) * EXTRA_SHARE) return null;
+      const notes = pool.filter((c) => c.kind === 'note');
       if (notes.length === 0) return null;
       return noteAction(take(notes), index, 0.7);
     },

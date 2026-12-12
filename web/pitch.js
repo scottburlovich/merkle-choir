@@ -38,3 +38,25 @@ export function midiFor(domain, ca) {
   while (n < FLOOR) n += 12;
   return n;
 }
+
+// D major pentatonic as pitch classes (D = 2), for the notes between strong beats.
+const PENTA_PCS = SCALE.map((x) => (2 + x) % 12);
+
+// Chord-following melody. The name's hash picks which chord tone (strong beats) or scale tone
+// (others) it plays, so a domain keeps its place in the harmony; the octave is the one closest to
+// where the line is heading: near the previous note of this voice, drawn along a phrase arc that
+// rises then falls over 4 bars (phase 0..1). Strong beats in the last bar's second half land on
+// the root, so phrases resolve.
+export function melodyNote(domain, ca, chord, strong, prev, phase) {
+  const h = fnv1a(domain);
+  const pcs = strong && phase >= 0.875 ? [chord[0] % 12] : strong ? chord.map((m) => m % 12) : PENTA_PCS;
+  const pc = pcs[h % pcs.length];
+  const home = Math.min(CEIL - 2, (REGISTER[ca] ?? REGISTER.other) + 5 * Math.sin(phase * Math.PI));
+  const target = prev === undefined ? home : 0.6 * prev + 0.4 * home;
+  let best = FLOOR;
+  let dist = Infinity;
+  for (let m = FLOOR; m <= CEIL; m++) {
+    if (m % 12 === pc && Math.abs(m - target) < dist) [best, dist] = [m, Math.abs(m - target)];
+  }
+  return best;
+}

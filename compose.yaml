@@ -49,6 +49,15 @@ services:
     working_dir: /src/web
     command: ["node", "--test", "test/"]
 
+  samples:
+    profiles: [tools]
+    build: { context: tools/samples }
+    volumes:
+      - ./tools/samples:/tools:ro
+      - ./web/samples:/out
+      - samplecache:/cache
+    command: ["python3", "/tools/fetch.py", "/tools/manifest.json", "/out"]
+
   godev:
     profiles: [dev]
     image: *go_image
@@ -67,6 +76,7 @@ services:
       - node_modules:/src/web/node_modules
 
 volumes:
+  samplecache:
   gomod:
   gocache:
   node_modules:

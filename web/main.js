@@ -2,6 +2,7 @@
 // and visuals.js (field). All server text goes in with textContent or canvas fillText, never as HTML.
 import { createEngine } from './audio.js';
 import { createScheduler } from './sched.js';
+import { GROOVES, harmonyAt, intensityOf } from './beat.js';
 import { createApp } from './app.js';
 import { createField, truncate } from './visuals.js';
 
@@ -9,12 +10,44 @@ const Tone = window.Tone;
 const $ = (id) => document.getElementById(id);
 const RECENT_MAX = 5;
 
-const sched = createScheduler();
-const field = createField({ canvas: $('field'), list: $('log'), why: $('why') });
+// Notes follow the current scene's chords (called per slot, after the field exists).
+const sched = createScheduler({ harmony: (i) => harmonyAt(GROOVES[field.scene], i) });
+// Page panels the moving names steer around, measured where they actually are.
+const PANELS = ['.wordmark', '.info', '.badges', '.scene-pick', '.counters', '.mixer'].map((q) => document.querySelector(q));
+const avoid = () =>
+  PANELS.map((el) => el.getBoundingClientRect())
+    .filter((r) => r.width && r.height)
+    .map((r) => ({ x: r.left, y: r.top, w: r.width, h: r.height }));
+const field = createField({ canvas: $('field'), list: $('log'), why: $('why'), avoid });
+
+// Scene picker; the choice is remembered on this browser only.
+function savedScene() {
+  try {
+    return localStorage.getItem('scene');
+  } catch {
+    return null; // storage blocked: fall back to the default
+  }
+}
 let engine = null;
+// Each scene has its own sound kit and groove; the engine crossfades between them.
+const setScene = (name) => {
+  const chosen = field.setScene(name);
+  if (engine) engine.setKit(chosen);
+  return chosen;
+};
+$('scene').value = setScene(savedScene());
+$('scene').addEventListener('change', (e) => {
+  e.target.value = setScene(e.target.value);
+  try {
+    localStorage.setItem('scene', e.target.value);
+  } catch {
+    // not remembered; still switched
+  }
+});
 let loops = 0;
 let lateness = 0;
 let issuanceRate = 0;
+let lastPerSec = 0;
 let available = false;
 let logs = 0;
 let lastState = null;
@@ -41,17 +74,24 @@ function spark(item, kind) {
 const drawAt = (item, kind, time) => Tone.getDraw().schedule(() => spark(item, kind), time);
 
 function createAudio() {
+  // A playback-sized audio buffer: latency doesn't matter for ambient music, and the default
+  // interactive buffer (~5 ms) crackles under a heavy kit.
+  Tone.setContext(new Tone.Context({ latencyHint: 'playback' }));
   engine = createEngine(Tone);
+  engine.setKit(field.scene);
   let index = 0;
   new Tone.Loop((time) => {
     lateness = Math.max(lateness * 0.98, Tone.getContext().currentTime - time);
     engine.setRainRate(available ? issuanceRate : 0);
+    engine.setActivity(available ? intensityOf(issuanceRate) : 0, issuanceRate > 0 ? lastPerSec / issuanceRate : 1);
     const now = performance.now();
     const i = index++;
+    engine.beat(i, time);
     for (const r of [sched.slot(i, now), sched.extra(i, now)]) {
       if (!r) continue;
-      if (r.type === 'note') engine.playNote(r.item.ca, r.midi, r.velocity, time);
-      else engine.playAccent(r.item.accent, time);
+      // Played, not sequenced: up to 12 ms behind the grid and +-12% in touch.
+      if (r.type === 'note') engine.playNote(r.item.ca, r.midi, r.velocity * (0.88 + 0.24 * Math.random()), time + Math.random() * 0.012);
+      else engine.playAccent(r.item.accent, time, r.midi);
       drawAt(r.item, r.type, time);
     }
   }, '16n').start(0);
@@ -62,6 +102,7 @@ function createAudio() {
 function onEvent(ev, play) {
   const perSec = ev.counts.issuances * 2;
   issuanceRate = issuanceRate === 0 ? perSec : issuanceRate * 0.8 + perSec * 0.2;
+  lastPerSec = perSec;
   logs = Object.keys(ev.sources).length;
   $('rate').textContent = String(Math.round(issuanceRate));
   $('rateLabel').textContent = `certs/s seen in ${logs} log${logs === 1 ? '' : 's'}`;
@@ -69,10 +110,9 @@ function onEvent(ev, play) {
   $('demo').classList.toggle('hidden', ev.mode !== 'demo');
   if (lastState) badge(lastState);
   if (!play) return;
-  // Several in one tick are staggered so each is heard.
-  const t0 = Tone.now();
+  // Each lands on the 8th-note grid; several in one tick go an 8th apart so each is heard.
   sched.ingest(ev, performance.now()).forEach((a, i) => {
-    const t = t0 + i * 0.15;
+    const t = engine.susTime(i);
     if (a.type === 'sour') engine.playSour(t);
     else engine.playSting(t);
     drawAt(a.item, 'sus', t);
@@ -185,6 +225,10 @@ window.__choir = {
   get pool() { return sched.size; },
   get sparks() { return field.size; },
   get overlaps() { return field.overlaps(); },
+  get scene() { return field.scene; },
+  get peak() { return engine ? engine.peak() : -Infinity; },
+  get spectrum() { return engine ? engine.spectrum() : null; },
+  get engine() { return engine; }, // for level checks from the console
   get sockets() { return app.sockets(); },
   get loops() { return loops; },
   get lateness() { return Math.round(lateness * 1000); }, // ms
