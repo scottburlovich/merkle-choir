@@ -158,3 +158,7 @@ Other checks:
 - **Hidden pane:** the page cleared its sparks while hidden, then refilled them.
 
 **Not verified:** the `prefers-reduced-motion` list mode, because the browser pane cannot emulate that setting. The CSS and code path are in place.
+
+### Owner review: overlapping names
+
+Feedback: the names overlapped and blended together. Placement now tries up to 30 random spots and takes the first whose padded text box touches no other name. If there is none, ordinary names under the chosen spot leave early (nearly faded ones first, red ones never). Older names also fade sooner, and each ordinary name has an outline in the background colour. Measured in a 1168×553 pane over 22 one-second samples: about 17 overlapping pairs on average before, 0 after, with about 26 names on screen instead of about 45.

@@ -7,6 +7,9 @@ export const MAX_LEN = 64;
 const FLASH_MS = 700;
 const RISE_PX = 70;
 const TOP_PX = 150;
+const ROW_PX = 16;
+const PAD_X = 20;
+const PAD_Y = 8;
 
 export const truncate = (s) => (s.length > MAX_LEN ? `${s.slice(0, MAX_LEN - 1)}…` : s);
 
@@ -23,6 +26,9 @@ export function createSparks() {
       list.push(s);
       if (list.length > SPARK_MAX) list = list.slice(-SPARK_MAX);
       return s;
+    },
+    drop(fn) {
+      list = list.filter((s) => !fn(s));
     },
     expire(now) {
       list = list.filter((s) => now - s.born < SPARK_MS);
@@ -51,6 +57,7 @@ export function createField({ canvas, list, why }) {
   const colors = {};
   for (const ca of ['letsencrypt', 'google', 'digicert', 'sectigo', 'other']) colors[ca] = css(`--ca-${ca}`);
   const red = css('--sus');
+  const bg = css('--bg');
   const font = css('--mono');
   let w = 0;
   let h = 0;
@@ -73,12 +80,15 @@ export function createField({ canvas, list, why }) {
     sparks.expire(now);
     ctx.clearRect(0, 0, w, h);
     ctx.textBaseline = 'top';
+    ctx.strokeStyle = bg;
+    ctx.lineWidth = 4;
+    ctx.lineJoin = 'round';
     for (const s of sparks.all()) {
       const age = now - s.born;
       const life = age / SPARK_MS;
       const x = s.fx * w;
       const y = s.fy * h - RISE_PX * life;
-      const alpha = Math.min(1, age / 150) * (1 - life) ** 1.4;
+      const alpha = Math.min(1, age / 150) * (1 - life) ** 2.2; // older names recede quickly
       const text = truncate(s.item.d);
       ctx.globalAlpha = alpha;
       if (s.kind === 'sus') {
@@ -98,6 +108,7 @@ export function createField({ canvas, list, why }) {
         ctx.font = `${s.kind === 'accent' ? 'italic ' : ''}13px ${font}`;
         ctx.shadowBlur = 0;
         ctx.fillStyle = colors[s.item.ca] || colors.other;
+        ctx.strokeText(text, x, y); // background-coloured halo keeps neighbours legible
       }
       ctx.fillText(text, x, y);
       s.box = { x, y, w: ctx.measureText(text).width, h: 16 };
@@ -107,24 +118,44 @@ export function createField({ canvas, list, why }) {
     if (sparks.size) frame = requestAnimationFrame(draw);
   }
 
-  // Best of a few random spots: furthest from where recent sparks are now, clear of the mixer column.
+  // Where the sparks' text boxes are now. They all rise at the same speed, so boxes placed apart stay apart.
+  function boxes(now) {
+    return sparks.all().map((s) => ({
+      s,
+      sus: s.kind === 'sus',
+      x: s.fx * w,
+      y: s.fy * h - RISE_PX * ((now - s.born) / SPARK_MS),
+      w: s.tw,
+      fade: 1 - (now - s.born) / SPARK_MS,
+    }));
+  }
+
+  // First of up to 30 random spots whose padded box overlaps no other; failing that, the least overlap,
+  // weighted toward names that are nearly gone, and those ordinary names make way (red ones never do).
+  // Kept below the header and clear of the mixer column.
   function place(textW, now) {
     const maxX = Math.max(0.06, (w * 0.72 - textW) / w);
+    const top = Math.min(0.6, (TOP_PX + RISE_PX) / h);
+    const others = boxes(now);
     let best = null;
-    let bestD = -1;
-    for (let i = 0; i < 8; i++) {
-      const top = Math.min(0.6, (TOP_PX + RISE_PX) / h); // risen sparks stay below the header and info line
-      const c = { fx: 0.06 + Math.random() * (maxX - 0.06), fy: top + Math.random() * (0.8 - top) };
-      let d = Infinity;
-      for (const s of sparks.all().slice(-24)) {
-        const sy = s.fy * h - RISE_PX * ((now - s.born) / SPARK_MS);
-        const dx = (c.fx - s.fx) * w;
-        const dy = (c.fy * h - sy) * 3; // rows collide more than columns
-        d = Math.min(d, dx * dx + dy * dy);
-      }
-      if (d > bestD) [best, bestD] = [c, d];
+    let bestO = Infinity;
+    for (let i = 0; i < 30; i++) {
+      const c = { fx: 0.06 + Math.random() * (maxX - 0.06), fy: top + Math.random() * (0.8 - top), tw: textW };
+      const cx = c.fx * w;
+      const cy = c.fy * h;
+      const hits = others.filter((b) => overlap(cx, cy, textW, b));
+      if (hits.length === 0) return c;
+      const o = hits.reduce((sum, b) => sum + b.fade * (b.sus ? 50 : 1), 0);
+      if (o < bestO) [best, bestO, c.hits] = [c, o, hits];
     }
+    const evict = new Set(best.hits.filter((b) => !b.sus).map((b) => b.s));
+    sparks.drop((s) => evict.has(s));
+    delete best.hits;
     return best;
+  }
+
+  function overlap(cx, cy, cw, b) {
+    return Math.min(cx + cw, b.x + b.w) + PAD_X > Math.max(cx, b.x) && Math.abs(cy - b.y) < ROW_PX + PAD_Y;
   }
 
   // Reduced motion: newest first in a list; rows fade via CSS, red gets a border instead of a glow.
@@ -177,6 +208,15 @@ export function createField({ canvas, list, why }) {
     reduced,
     get size() {
       return reduced ? list.children.length : sparks.size;
+    },
+    // Debug: pairs of names whose drawn boxes intersect right now.
+    overlaps() {
+      const b = boxes(performance.now());
+      let n = 0;
+      for (let i = 0; i < b.length; i++)
+        for (let j = i + 1; j < b.length; j++)
+          if (b[i].x < b[j].x + b[j].w && b[j].x < b[i].x + b[i].w && Math.abs(b[i].y - b[j].y) < ROW_PX) n++;
+      return n;
     },
     // kind: note | accent | sus
     spark(item, kind) {

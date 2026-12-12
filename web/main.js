@@ -184,6 +184,7 @@ app.connect();
 window.__choir = {
   get pool() { return sched.size; },
   get sparks() { return field.size; },
+  get overlaps() { return field.overlaps(); },
   get sockets() { return app.sockets(); },
   get loops() { return loops; },
   get lateness() { return Math.round(lateness * 1000); }, // ms

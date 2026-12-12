@@ -39,3 +39,11 @@ test('display text is truncated to 64 characters', () => {
   assert.equal(t.length, MAX_LEN);
   assert.ok(t.endsWith('…'));
 });
+
+test('drop() removes the matching sparks only', () => {
+  const s = createSparks();
+  s.add(item('a.example'), 'note', 0, {});
+  s.add(item('b.example'), 'sus', 0, {});
+  s.drop((x) => x.kind === 'note');
+  assert.deepEqual(s.all().map((x) => x.item.d), ['b.example']);
+});
