@@ -1,7 +1,8 @@
 // Lifecycle: three independent states, plain logic with injected I/O so it runs under node --test.
 //   audio: idle | playing | paused          (only the user changes it)
 //   conn:  connecting | open | reconnecting | disconnected   (the WebSocket)
-//   feed:  live | degraded | down | stale   (server's feed field, or stale after 5 s of silence)
+//   feed:  pending | live | degraded | down | stale   (server's feed field; pending until the first
+//          event on a socket; stale after 5 s of silence)
 // Certificate-driven activity is available only when conn = open and feed is live or degraded.
 
 export const STALE_MS = 5000;
@@ -22,7 +23,7 @@ export function createApp(deps) {
     clearTimer = clearTimeout,
   } = deps;
 
-  const s = { audio: 'idle', conn: 'connecting', feed: 'down', failures: 0 };
+  const s = { audio: 'idle', conn: 'connecting', feed: 'pending', failures: 0 };
   let ws = null;
   let timer = null;
   let lastMsg = 0;
@@ -52,6 +53,7 @@ export function createApp(deps) {
     sock.onopen = () => {
       if (ws !== sock) return;
       s.conn = 'open';
+      s.feed = 'pending';
       s.failures = 0;
       lastMsg = now();
       onPurge();

@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { degree, STRONG_DEGREES } from '../pitch.js';
 import {
   createScheduler, density, expired, POOL_MAX, FRESH_MS, MAX_EVENT_AGE_MS, SOUR_EVERY_MS, ACCENT_COOLDOWN,
   DENSITY_MIN, DENSITY_MAX,
@@ -93,7 +94,7 @@ test('accent cooldown: accents cannot starve notes', () => {
   const played = [];
   for (let tick = 0; tick < 300; tick++) {
     const t = tick * 500;
-    sc.ingest(ev({ notes: [note(), note()], accents: [accent(), accent()] }), t);
+    sc.ingest(ev({ notes: [note(), note(), note(), note()], accents: [accent(), accent()] }), t);
     for (let i = 0; i < 3; i++) {
       const r = sc.slot(tick * 6 + i * 2 + 1, t + i * 100);
       if (r) played.push(r.type);
@@ -115,16 +116,16 @@ test('with no notes waiting, an accent may play during the cooldown', () => {
   assert.equal(sc.slot(3, 20)?.type, 'accent');
 });
 
-test('sour chord is rate-limited; the rest are silent sparks', () => {
+test('sour chord is rate-limited; every other fresh sus plays a sting', () => {
   const sc = createScheduler({ random: always });
   let sour = 0;
-  let spark = 0;
+  let sting = 0;
   const ms = 40000;
   for (let t = 0; t < ms; t += 500) {
-    for (const a of sc.ingest(ev({ s: [sus(), sus()] }), t)) a.type === 'sour' ? sour++ : spark++;
+    for (const a of sc.ingest(ev({ s: [sus(), sus()] }), t)) a.type === 'sour' ? sour++ : a.type === 'sting' ? sting++ : assert.fail(a.type);
   }
   assert.equal(sour, ms / SOUR_EVERY_MS);
-  assert.equal(sour + spark, (ms / 500) * 2);
+  assert.equal(sour + sting, (ms / 500) * 2); // nothing fresh is silent
 });
 
 test('the random choice keeps the per-CA mix of the pool', () => {
@@ -153,8 +154,11 @@ test('each issuance is played or drawn at most once', () => {
     const t = tick * 500;
     for (const a of sc.ingest(ev({ notes: [note(), note(), note()], accents: [accent()], s: tick % 3 ? [] : [sus()] }), t)) once(a.item);
     for (let i = 0; i < 3; i++) {
-      const r = sc.slot(s++, t + i * 170);
+      const at = t + i * 170;
+      const r = sc.slot(s, at);
       if (r) once(r.item);
+      const x = sc.extra(s++, at);
+      if (x) once(x.item);
     }
   }
   assert.ok(seen.size > 300);
@@ -166,4 +170,43 @@ test('clear() empties the pool', () => {
   sc.clear();
   assert.equal(sc.size, 0);
   assert.equal(sc.slot(1, 1), null);
+});
+
+// Names whose degree does / does not fit a strong beat.
+function namesBy(strong, n) {
+  const out = [];
+  for (let i = 0; out.length < n; i++) {
+    const d = `beat${i}.example`;
+    if (STRONG_DEGREES.has(degree(d)) === strong) out.push(d);
+  }
+  return out;
+}
+
+test('a strong beat picks a fitting note instead of going silent', () => {
+  const [weak] = namesBy(false, 1);
+  const [strong] = namesBy(true, 1);
+  for (let k = 0; k < 50; k++) {
+    const sc = createScheduler({ random: rng(10 + k) });
+    sc.ingest(ev({ notes: [{ ...note(), d: weak }, { ...note(), d: strong }], issuances: 1e5 }), 0);
+    const r = sc.slot(0, 1);
+    if (r) assert.equal(r.item.d, strong);
+  }
+  // only non-fitting notes: the strong beat is silent and the note stays for a later slot
+  const sc = createScheduler({ random: always });
+  sc.ingest(ev({ notes: [{ ...note(), d: weak }] }), 0);
+  assert.equal(sc.slot(0, 1), null);
+  assert.equal(sc.slot(1, 2)?.item.d, weak);
+});
+
+test('extra() adds a quieter note, never an accent, and never the same issuance twice', () => {
+  const sc = createScheduler({ random: always });
+  sc.ingest(ev({ notes: [note(), note()], accents: [accent()] }), 0);
+  const first = sc.slot(1, 1);
+  assert.equal(first.type, 'accent');
+  const second = sc.extra(1, 1);
+  assert.equal(second.type, 'note');
+  const third = sc.extra(1, 1);
+  assert.notEqual(third.item, second.item);
+  assert.equal(sc.extra(1, 1), null, 'only accents are left');
+  assert.ok(Math.abs(second.velocity - 0.7 * (0.55 + 0.35 * Math.sin(Math.PI / 64))) < 1e-9, 'quieter by 0.7');
 });

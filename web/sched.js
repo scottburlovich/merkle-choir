@@ -10,10 +10,13 @@ export const FRESH_MS = 2000; // max time a candidate may wait in the pool
 export const MAX_EVENT_AGE_MS = 120000;
 export const ACCENT_COOLDOWN = 3; // played note slots after an accent
 export const SOUR_EVERY_MS = 4000;
-export const DENSITY_MIN = 0.15;
-export const DENSITY_MAX = 0.6;
+export const DENSITY_MIN = 0.4;
+export const DENSITY_MAX = 1.0;
 
-// Smoothed issuances/s -> probability that a slot plays: 20/s -> 0.15, 800/s and above -> 0.6.
+export const EXTRA_SHARE = 0.2; // chance of a second note in a slot, as a share of density
+
+// Smoothed issuances/s -> probability that a slot plays: 20/s -> 0.4, 800/s and above -> 1.0.
+// Raised from 0.15-0.6 at the owner's listening check; with extra() the demo plays ~4.5 notes/s.
 export function density(rate) {
   if (!(rate > 0)) return DENSITY_MIN;
   const d = DENSITY_MIN + ((DENSITY_MAX - DENSITY_MIN) * Math.log10(rate / 20)) / Math.log10(40);
@@ -36,6 +39,24 @@ export function createScheduler({ random = Math.random } = {}) {
     pool = pool.filter((c) => !expired(c, now));
   };
 
+  // Strong beats only take degrees 1, 3 and 5: pick among the notes that fit rather than bend one.
+  const fitting = (index, notes) => (index % 4 === 0 ? notes.filter((c) => STRONG_DEGREES.has(degree(c.d))) : notes);
+
+  // Uniform among candidates, which keeps the server's per-CA mix; the chosen item leaves the pool.
+  const take = (candidates) => {
+    const item = candidates[Math.floor(random() * candidates.length)];
+    pool = pool.filter((c) => c !== item);
+    return item;
+  };
+
+  // 4-bar swell (64 slots).
+  const noteAction = (item, index, gain) => ({
+    type: 'note',
+    item,
+    midi: midiFor(item.d, item.ca),
+    velocity: gain * (0.55 + 0.35 * Math.sin(((index % 64) / 64) * Math.PI)),
+  });
+
   return {
     get size() {
       return pool.length;
@@ -50,7 +71,8 @@ export function createScheduler({ random = Math.random } = {}) {
     },
 
     // Take one server event. Notes and accents go to the pool; sus items are decided now and
-    // returned as actions: {type:'sour'} plays the chord, {type:'spark'} is a silent red spark.
+    // returned as actions, every fresh one audible: {type:'sour'} plays the full chord (at most
+    // one every 4 s), {type:'sting'} a short, quieter sour sting while the chord is on cooldown.
     // A stale sus returns nothing: it only appears in the counters.
     ingest(ev, now) {
       const perSec = (ev.counts?.issuances ?? 0) * 2; // one tick is 500 ms
@@ -68,7 +90,7 @@ export function createScheduler({ random = Math.random } = {}) {
           lastSour = now;
           actions.push({ type: 'sour', item });
         } else {
-          actions.push({ type: 'spark', item });
+          actions.push({ type: 'sting', item });
         }
       }
       return actions;
@@ -80,26 +102,28 @@ export function createScheduler({ random = Math.random } = {}) {
       purge(now);
       if (pool.length === 0 || random() >= density(rate)) return null;
 
-      const notes = pool.filter((c) => c.kind === 'note');
+      const notes = fitting(index, pool.filter((c) => c.kind === 'note'));
       const accents = pool.filter((c) => c.kind === 'accent');
       const useAccent = accents.length > 0 && (cooldown === 0 || notes.length === 0);
       const candidates = useAccent ? accents : notes;
       if (candidates.length === 0) return null;
-      const item = candidates[Math.floor(random() * candidates.length)];
-
-      if (item.kind === 'note' && index % 4 === 0 && !STRONG_DEGREES.has(degree(item.d))) {
-        return null; // strong beats prefer degrees 1, 3, 5: skip rather than bend
-      }
-      pool = pool.filter((c) => c !== item);
+      const item = take(candidates);
 
       if (item.kind === 'accent') {
         cooldown = ACCENT_COOLDOWN;
         return { type: 'accent', item };
       }
       cooldown = Math.max(0, cooldown - 1);
-      // 4-bar swell (64 slots).
-      const velocity = 0.55 + 0.35 * Math.sin(((index % 64) / 64) * Math.PI);
-      return { type: 'note', item, midi: midiFor(item.d, item.ca), velocity };
+      return noteAction(item, index, 1);
+    },
+
+    // A second, quieter note in the same slot (a dyad), never an accent. Call after slot().
+    extra(index, now) {
+      purge(now);
+      if (random() >= density(rate) * EXTRA_SHARE) return null;
+      const notes = fitting(index, pool.filter((c) => c.kind === 'note'));
+      if (notes.length === 0) return null;
+      return noteAction(take(notes), index, 0.7);
     },
   };
 }

@@ -131,3 +131,13 @@ The fixture spaced its scripted lookalikes by counting distinct issuances, but `
 | Server stopped for 4 s while paused | Reconnected about 5 s later. Audio stayed `paused`, the context stayed `suspended`, pool 0. |
 
 Only the browser pane was used. It shows state, not sound, so how the fades sound is part of the owner's listening check.
+
+### Owner listening check: changes before approval
+
+| Round | Feedback | Change | Measured (demo, 30 s) |
+|---|---|---|---|
+| 1 | A second suspicious cert within 4 s was silent | Every fresh `sus` sounds: the full chord at most every 4 s, a short sting otherwise, staggered 150 ms within a tick | 11 of 11 audible |
+| 2 | More notes | Density 0.35–1.0 (was 0.15–0.6) | 3.4 notes/s (was about 1.9) |
+| 3 | Even more notes | Density 0.5–1.0, strong beats pick a fitting note instead of going silent, optional second note per slot | 6.0 notes/s |
+| 4 | Fewer notes, sus too harsh, rain too loud | Density 0.4–1.0 and fewer two-note slots; softer sour tone; rain −6 dB | 5.0 notes/s |
+| 5 | Sus doesn't blend; harp | Sus re-voiced in key: a low B minor chord and sting under a dark filter. Harp is now a soft triangle pluck. | no errors; approved |

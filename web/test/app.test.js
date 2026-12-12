@@ -163,3 +163,17 @@ test('recovery purges the pool', () => {
   h.msg('live');
   assert.equal(h.purges, p + 1);
 });
+
+test('a fresh socket is pending, not down, until its first event', () => {
+  const h = harness();
+  h.app.connect();
+  h.sock().onopen();
+  assert.equal(h.app.state().feed, 'pending');
+  assert.equal(h.app.state().available, false);
+  h.msg('down');
+  assert.equal(h.app.state().feed, 'down');
+  h.sock().onclose();
+  h.fire();
+  h.sock().onopen();
+  assert.equal(h.app.state().feed, 'pending');
+});

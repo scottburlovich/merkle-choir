@@ -56,11 +56,14 @@ function createAudio() {
   new Tone.Loop((time) => {
     lateness = Math.max(lateness * 0.98, Tone.getContext().currentTime - time);
     engine.setRainRate(available ? issuanceRate : 0);
-    const r = sched.slot(index++, performance.now());
-    if (!r) return;
-    if (r.type === 'note') engine.playNote(r.item.ca, r.midi, r.velocity, time);
-    else engine.playAccent(r.item.accent, time);
-    drawAt(r.item, r.type, time);
+    const now = performance.now();
+    const i = index++;
+    for (const r of [sched.slot(i, now), sched.extra(i, now)]) {
+      if (!r) continue;
+      if (r.type === 'note') engine.playNote(r.item.ca, r.midi, r.velocity, time);
+      else engine.playAccent(r.item.accent, time);
+      drawAt(r.item, r.type, time);
+    }
   }, '16n').start(0);
   loops++;
   return engine;
@@ -75,15 +78,14 @@ function onEvent(ev, play) {
   $('today').textContent = String(ev.today.flaggedIssuances);
   $('demo').classList.toggle('hidden', ev.mode !== 'demo');
   if (!play) return;
-  for (const a of sched.ingest(ev, performance.now())) {
-    if (a.type === 'sour') {
-      const t = Tone.now();
-      engine.playSour(t);
-      drawAt(a.item, 'sus', t);
-    } else {
-      spark(a.item, 'sus'); // chord on cooldown: red spark now, silent
-    }
-  }
+  // Several in one tick are staggered so each is heard.
+  const t0 = Tone.now();
+  sched.ingest(ev, performance.now()).forEach((a, i) => {
+    const t = t0 + i * 0.15;
+    if (a.type === 'sour') engine.playSour(t);
+    else engine.playSting(t);
+    drawAt(a.item, 'sus', t);
+  });
 }
 
 const BADGE = {
@@ -98,7 +100,7 @@ function onChange(s) {
   let text = BADGE[s.conn];
   let cls = 'down';
   if (s.conn === 'open') {
-    if (s.feed === 'live') [text, cls] = ['connected', ''];
+    if (s.feed === 'live' || s.feed === 'pending') [text, cls] = ['connected', ''];
     else if (s.feed === 'degraded') [text, cls] = ['connected — some CT sources down', 'degraded'];
     else if (s.feed === 'stale') text = 'connected — feed stalled';
     else text = 'connected — no live CT sources';

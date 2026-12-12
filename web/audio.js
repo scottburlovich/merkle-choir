@@ -38,12 +38,13 @@ export function createEngine(Tone) {
   }).connect(channels.voices);
   marimba.volume.value = -8;
 
-  // PluckSynth is not a monophonic voice, so PolySynth can't host it: use a small round-robin pool.
-  const harpBus = new Tone.Volume(-6).connect(channels.voices);
-  const harps = Array.from({ length: 4 }, () =>
-    new Tone.PluckSynth({ attackNoise: 0.6, dampening: 3600, resonance: 0.96, release: 1.2 }).connect(harpBus),
-  );
-  let harpIdx = 0;
+  // Soft harp: a rounded triangle pluck, darkened on top (the Karplus-Strong pluck was thin and clicky).
+  const harp = new Tone.PolySynth({
+    voice: Tone.Synth,
+    maxPolyphony: 6,
+    options: { oscillator: { type: 'triangle' }, envelope: { attack: 0.004, decay: 1.4, sustain: 0, release: 1.4 } },
+  }).connect(new Tone.Filter(2400, 'lowpass').connect(channels.voices));
+  harp.volume.value = -10;
 
   const stringFilter = new Tone.Filter(900, 'lowpass').connect(channels.voices);
   const strings = new Tone.PolySynth({
@@ -71,9 +72,9 @@ export function createEngine(Tone) {
     noise: { type: 'white' },
     envelope: { attack: 0.001, decay: 0.025, sustain: 0, release: 0.01 },
   }).connect(dropFilter);
-  drops.volume.value = -30;
+  drops.volume.value = -36;
   const bed = new Tone.Noise('pink');
-  bed.chain(new Tone.Filter(900, 'lowpass'), new Tone.Volume(-40), channels.rain);
+  bed.chain(new Tone.Filter(900, 'lowpass'), new Tone.Volume(-46), channels.rain);
   let dropProbability = 0;
 
   // --- accents ---
@@ -92,20 +93,30 @@ export function createEngine(Tone) {
   }).connect(channels.accents);
   chime.volume.value = -22;
 
-  // --- sour chord: minor 2nd + tritone over D, detuned, with a queasy vibrato ---
+  // --- suspicious: in key but darker. A low B minor chord (the relative minor of D major) swells in
+  // under a dark lowpass; while the chord is on cooldown, a short low B + F# from it (the sting).
+  const susFilter = new Tone.Filter(700, 'lowpass').connect(channels.sus);
   const sour = new Tone.PolySynth({
     voice: Tone.Synth,
     maxPolyphony: 6,
     options: {
-      oscillator: { type: 'sawtooth' },
-      envelope: { attack: 0.04, decay: 1.4, sustain: 0.15, release: 2.2 },
+      oscillator: { type: 'fattriangle', count: 2, spread: 8 },
+      envelope: { attack: 0.4, decay: 1.8, sustain: 0.3, release: 2.5 },
     },
-  });
-  sour.chain(new Tone.Vibrato(5, 0.12), new Tone.Filter(1500, 'lowpass'), channels.sus);
-  sour.volume.value = -16;
-  const SOUR = [['D4', -12], ['D#4', +17], ['G#4', -9]].map(([n, cents]) =>
-    Tone.Frequency(n).toFrequency() * 2 ** (cents / 1200),
-  );
+  }).connect(susFilter);
+  sour.volume.value = -10;
+  const SOUR = ['B2', 'D3', 'F#3'];
+
+  const sting = new Tone.PolySynth({
+    voice: Tone.Synth,
+    maxPolyphony: 6,
+    options: {
+      oscillator: { type: 'triangle' },
+      envelope: { attack: 0.05, decay: 0.6, sustain: 0, release: 0.6 },
+    },
+  }).connect(susFilter);
+  sting.volume.value = -14;
+  const STING = ['B2', 'F#3'];
 
   // --- drone: root and fifth, slowly breathing ---
   const droneFilter = new Tone.Filter(500, 'lowpass').connect(channels.drone);
@@ -193,11 +204,9 @@ export function createEngine(Tone) {
         case 'letsencrypt':
           marimba.triggerAttackRelease(note, '8n', time, velocity);
           break;
-        case 'google': {
-          const h = harps[harpIdx++ % harps.length];
-          h.triggerAttack(note, time);
+        case 'google':
+          harp.triggerAttackRelease(note, '8n', time, velocity);
           break;
-        }
         case 'digicert':
         case 'sectigo':
           strings.triggerAttackRelease(note, '4n', time, velocity * 0.8);
@@ -214,6 +223,10 @@ export function createEngine(Tone) {
 
     playSour(time) {
       sour.triggerAttackRelease(SOUR, 1.6, time, 0.7);
+    },
+
+    playSting(time) {
+      sting.triggerAttackRelease(STING, 0.3, time, 0.6);
     },
   };
 }
