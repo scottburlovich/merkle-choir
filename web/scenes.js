@@ -1380,19 +1380,22 @@ const ease01 = (v) => {
 // A campfire at (x, y) on the ground, s its scale: a stone ring, crossed logs, layered flames that flicker,
 // lean with the wind and burn lower in rain, embers rising, and a glow on the ground. Night only.
 // snow 0..1: snow settled on the cold pit (on the ash, the stones' tops and the charred logs).
-export function drawCampfire(ctx, x, y, s, now, day, wx = CLEAR_WX, fire = 1 - day, smoke = 0, snow = 0) {
+// busy 0..1: the certificate feed's level in its recent range (sched.js); a busier feed throws up more
+// embers, burns taller and lights the ground more; a quiet one settles low.
+export function drawCampfire(ctx, x, y, s, now, day, wx = CLEAR_WX, fire = 1 - day, smoke = 0, snow = 0, busy = 0.5) {
   // fire 0..1 (daytime.fireAt): the flames grow before sunset and die down before sunrise; never fade.
   const burning = fire > 0.01; // by day the pit is still there: stones, ash and charred logs, cold
   const t = now / 1000;
   const night = 1 - day;
   const wind = wx.wind ?? 0.15;
-  const H = 60 * s * fire * (1 - 0.35 * (wx.rain ?? 0)); // flame height
+  const H = 60 * s * fire * (1 - 0.35 * (wx.rain ?? 0)) * (0.8 + 0.4 * busy); // flame height
   const lean = (wind - 0.15) * 0.9 + Math.sin(t * 0.7) * 0.05;
   const flick = (k) => 0.62 + 0.2 * Math.sin(t * 11 + k * 1.7) + 0.12 * Math.sin(t * 23 + k * 2.9) + 0.06 * Math.sin(t * 47 + k);
   const glowA = 0.25 + 0.75 * night;
   if (burning) {
-    sprite(ctx, '#ff8a3c', 190 * s, x, y - H * 0.3, 0.28 * glowA * fire * flick(9)); // light on the ground
-    sprite(ctx, '#ffb060', 70 * s, x, y - H * 0.45, 0.35 * glowA * fire * flick(5));
+    const lit = 0.75 + 0.5 * busy;
+    sprite(ctx, '#ff8a3c', 190 * s, x, y - H * 0.3, 0.28 * glowA * fire * flick(9) * lit); // light on the ground
+    sprite(ctx, '#ffb060', 70 * s, x, y - H * 0.45, 0.35 * glowA * fire * flick(5) * lit);
   }
   // The bed of ash in the ring: grey by day, dark under the fire at night.
   ctx.globalAlpha = 1;
@@ -1488,12 +1491,13 @@ export function drawCampfire(ctx, x, y, s, now, day, wx = CLEAR_WX, fire = 1 - d
   }
   stones(true);
   // Embers: rising, drifting downwind, fading as they cool.
-  for (let k = 0; k < (burning ? Math.ceil(10 * fire) : 0); k++) {
+  const embers = burning ? fire * (3 + 22 * busy ** 1.4) : 0; // 3 quiet, about 11 mid, 25 busy at full fire
+  for (let k = 0; k < Math.ceil(embers); k++) {
     const per = 1.4 + (k % 5) * 0.23;
     const u = (t / per + k * 0.37) % 1;
     const ex = x + (Math.sin(u * 6 + k * 2.1) * 9 + lean * 60 * u) * s;
     const ey = y - H * 0.5 - u * H * 2.6;
-    ctx.globalAlpha = (1 - u) * (0.5 + 0.5 * night);
+    ctx.globalAlpha = (1 - u) * (0.5 + 0.5 * night) * Math.min(1, embers - k); // the last one fades in and out
     ctx.fillStyle = u < 0.4 ? '#ffd27a' : '#ff7a30';
     ctx.fillRect(ex, ey, 1.6 * s + 0.4, 1.6 * s + 0.4);
   }
@@ -1702,7 +1706,7 @@ const landscape = {
     const fire = tod.fire ?? 1 - day;
     // Where the camp is, for the animals that wander through it, and its ground's edge, which hides the meadow behind.
     st.camp = { x: fx, y: fy, s: cs, edge: drawCampsite(ctx, w, h, fx, fy, cs, day, pal.ridge[3], fire, { snow: st.snowCover, wet: st.wet, sky: mix(pal.sky[1], '#9aa3ad', 0.5 * deck * day), rain: wx.rain, now, wind: wx.wind, gust: wx.storm * gustAt(now - 250) }) };
-    drawCampfire(ctx, fx, fy, cs, now, day, wx, fire, tod.smoke ?? 0, st.pitSnow);
+    drawCampfire(ctx, fx, fy, cs, now, day, wx, fire, tod.smoke ?? 0, st.pitSnow, tod.busy ?? 0.5);
     drawCampLog(ctx, fx, fy, cs, day, fire, st.snowDepth, st.camp.edge.colorAt);
     if (wx.fog > 0.2) {
       // The fog round the camp: the tent and the far side of the terrace soften, the ground at your feet clear.

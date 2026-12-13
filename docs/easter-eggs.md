@@ -372,3 +372,14 @@ The owner asked for the real certificate volume to be heard, as the brief requir
 - **Owner's listening check:** "Sounds right", grains at −16 dB on the rain layer.
 - **Not done:** not checked in Safari or on the demo build.
 
+
+## The campfire follows the certificate feed (2026-12-13, approved by the owner)
+
+After two rejected name layouts (a pitch-and-time score, and one light per certificate: "unrealistic, noisy"), the volume is shown by something that belongs in the scene. The campfire follows the same level as the music (the rate's place in its last 5 minutes, a 25 s average):
+
+- **Quiet:** 3 embers, flames at 80% of the original height, the glow on the ground at 75%.
+- **Mid:** about 11 embers, the original flames and glow.
+- **Busy:** 25 embers, flames at 120%, the glow at 125%. Embers grow faster toward busy, so a busy spell shows as a stream of sparks.
+- An ember added or dropped fades in or out. The first owner check found ±8% and 5–15 embers too subtle ("not enough difference"); the range was widened and approved ("That's right").
+- Tested: ember counts at quiet, mid and busy. Checked side by side at night on a test canvas, and live in the scene (worst frame 18 ms).
+- **Not done:** the other scenes (ocean bioluminescence, space meteors) are proposals only.

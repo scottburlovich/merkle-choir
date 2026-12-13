@@ -208,3 +208,18 @@ test('storm wind: a steady base speed with frequent, sharp, short gusts', async 
   assert.ok(Math.min(...storm) > 0.7 && Math.max(...storm) > 1.6, 'storm rain: slanted at the base, near-sideways in gusts');
   assert.ok(rainSlant(PRESETS.rain, 0) < 0.4, 'ordinary rain falls near-straight');
 });
+
+test('a busier certificate feed throws up more embers from the campfire', async () => {
+  const { drawCampfire } = await import('../scenes.js');
+  const embers = (busy) => {
+    let n = 0;
+    const ctx = new Proxy({}, {
+      get: (o, k) => (k in o ? o[k] : k === 'fillRect' ? () => n++ : k.startsWith('create') ? () => ({ addColorStop() {} }) : () => {}),
+      set: (o, k, v) => ((o[k] = v), true),
+    });
+    drawCampfire(ctx, 100, 100, 1, 1000, 0, undefined, 1, 0, 0, busy);
+    return n;
+  };
+  assert.equal(embers(1) - embers(0), 22, 'quiet 3 embers, busy 25');
+  assert.ok(embers(0) < embers(0.5) && embers(0.5) < embers(1));
+});

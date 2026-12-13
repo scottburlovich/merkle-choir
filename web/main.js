@@ -64,7 +64,7 @@ const tod = () => {
   const sun = clock.sun();
   const el = elevation(hour, sun);
   const se = seasonNow();
-  return { ...el, day: daylight(el.e), fire: fireAt(hour, sun), smoke: smokeAt(hour, sun), hour, moon: moonPhase(new Date()), south: where.lat < 0, wx, sea: seaNow(), season: se, drift: driftOf(se, wxChoice === 'live' ? wxLive?.temp : null, wx), flash, flashDist };
+  return { ...el, busy: available ? sched.level : 0.5, day: daylight(el.e), fire: fireAt(hour, sun), smoke: smokeAt(hour, sun), hour, moon: moonPhase(new Date()), south: where.lat < 0, wx, sea: seaNow(), season: se, drift: driftOf(se, wxChoice === 'live' ? wxLive?.temp : null, wx), flash, flashDist };
 };
 const eggs = createEggs({ glowSprite: glow, sound: (kind, detail) => engine?.playEgg(kind, detail) });
 const field = createField({ canvas: $('field'), list: $('log'), why: $('why'), avoid, tod, eggs });
