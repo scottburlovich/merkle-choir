@@ -131,6 +131,9 @@ export function createEngine(Tone) {
     return v;
   };
   let wet = 0; // rain or snow 0..1: the crickets go quiet
+  let windBase = -80; // the wind's level without gusts (dB), its gusts' extra, and the gust now
+  let windGust = 0;
+  let gustNow = 0;
   // Raindrops: single ticks of noise scattered across the stereo field over the rain's hiss, bright
   // on land, dull under the sea (heard through the surface).
   const dropPan = new Tone.Panner(0).connect(channels.rain);
@@ -283,17 +286,25 @@ export function createEngine(Tone) {
       windLfo.frequency.rampTo(under ? 0.12 : 0.07, 1);
       windLfo.min = under ? 90 : 250;
       windLfo.max = under ? 380 : 900;
-      // In a storm the base wind sits just under the rain's hiss and each gust (wx.gust 0..1, weather.js
-      // gustAt) roars up over it (measured: rain alone about -41 dB at the output, wind -49 base, -37 gust).
-      const gust = wx.wind > 0.2 ? -34 + 16 * wx.wind + 16 * wx.storm + 12 * wx.storm * (wx.gust ?? 0) + (under ? 4 : 0) : -80;
+      // In a storm the base wind sits just under the rain's hiss and each gust (setGust) roars up over it
+      // (measured: rain alone about -41 dB at the output, wind -49 base, -37 with a 12 dB gust).
+      const blow = wx.wind > 0.2 ? -34 + 16 * wx.wind + 16 * wx.storm + (under ? 4 : 0) : -80;
       const hush = wx.snow > 0.05 ? -40 + 10 * wx.snow : -80;
-      const windDb = Math.max(gust, hush);
-      for (const [src, vol, db] of [[rainNoise, rainLevel, rainDb], [windNoise, windLevel, windDb]]) {
-        vol.volume.rampTo(db, vol === windLevel ? 0.3 : 1); // the wind follows the gusts closely
+      windBase = Math.max(blow, hush);
+      windGust = blow > -80 ? 15 * wx.storm : 0;
+      rainLevel.volume.rampTo(rainDb, 1);
+      windLevel.volume.rampTo(windBase > -80 ? windBase + windGust * gustNow : -80, 0.3);
+      for (const [src, db] of [[rainNoise, rainDb], [windNoise, windBase]]) {
         if (db > -80 && src.state !== 'started') src.start();
         else if (db <= -80 && src.state === 'started') src.stop('+1.2');
       }
-      if (windDb > -80 && windLfo.state !== 'started') windLfo.start();
+      if (windBase > -80 && windLfo.state !== 'started') windLfo.start();
+    },
+
+    // A storm gust 0..1 (weather.js gustAt), sent many times a second: the gusts are too brief for setWeather.
+    setGust(g) {
+      gustNow = g;
+      if (windBase > -80 && windGust) windLevel.volume.rampTo(windBase + windGust * g, 0.06);
     },
 
     // Thunder `delay` seconds from now (3 s a kilometre: the strike's distance); strength 0..1.

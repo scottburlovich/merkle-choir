@@ -13,6 +13,8 @@ export const PRESETS = Object.freeze({
   snow: { sky: 'snow', cloud: 0.9, rain: 0, snow: 0.6, fog: 0.1, storm: 0, wind: 0.25 },
   fog: { sky: 'fog', cloud: 0.6, rain: 0, snow: 0, fog: 0.85, storm: 0, wind: 0.05 },
   thunder: { sky: 'thunder', cloud: 1, rain: 0.85, snow: 0, fog: 0.1, storm: 1, wind: 0.85 },
+  // A storm's wind and gusts with heavy snow and no lightning; the fog is the white-out of blowing snow.
+  blizzard: { sky: 'blizzard', cloud: 1, rain: 0, snow: 1, fog: 0.5, storm: 1, wind: 0.9 },
 });
 
 const clamp = (v) => Math.max(0, Math.min(1, v));
@@ -47,7 +49,10 @@ export function fromConditions({ code, cloud = 0, rain = 0, snow = 0, wind = 0 }
 export function approach(from, to, k) {
   if (k >= 1) return { ...to };
   const out = { sky: to.sky };
-  for (const f of ['cloud', 'rain', 'snow', 'fog', 'storm', 'wind']) out[f] = from[f] + (to[f] - from[f]) * k;
+  // Rain and snow stop three times faster than the clouds clear: easing them at one rate left a thin
+  // drizzle hanging on long after the sky had changed.
+  const stop = 1 - (1 - k) ** 3;
+  for (const f of ['cloud', 'rain', 'snow', 'fog', 'storm', 'wind']) out[f] = from[f] + (to[f] - from[f]) * ((f === 'rain' || f === 'snow') && to[f] < from[f] ? stop : k);
   return out;
 }
 
@@ -71,21 +76,21 @@ export function driftOf(seasonName, temp, wx) {
 }
 
 // A gust at time t (ms, performance.now()): 0 at the steady base wind, up to 1 at a gust's height.
-// Gusts come one at a time, every 9 s or so: each builds over about a second, holds for 2-5 s and dies
-// away over a few seconds. Worked out from the time alone, so the picture and the sound share them.
+// Storm gusts are sharp and brief, one every 5 s or so: each slams in over 0.4 s, holds 0.4-1.4 s and drops
+// away within a second. Worked out from the time alone, so the picture and the sound share them.
 const slotHash = (n, k) => { const x = Math.sin(n * 127.1 + k * 311.7) * 43758.5453; return x - Math.floor(x); };
 export function gustAt(t) {
-  const SLOT = 9000;
+  const SLOT = 5000;
   const n = Math.floor(t / SLOT);
   let g = 0;
   for (const m of [n - 1, n]) {
     if (slotHash(m, 1) < 0.2) continue; // now and then a lull with no gust
-    const start = m * SLOT + slotHash(m, 2) * 3000;
-    const hold = 2000 + slotHash(m, 3) * 3000;
-    const peak = 0.55 + 0.45 * slotHash(m, 4);
+    const start = m * SLOT + slotHash(m, 2) * 2500;
+    const hold = 400 + slotHash(m, 3) * 1000;
+    const peak = 0.6 + 0.4 * slotHash(m, 4);
     const u = t - start;
-    const rise = Math.min(1, Math.max(0, u / 1200));
-    const fall = Math.min(1, Math.max(0, 1 - (u - 1200 - hold) / 2800));
+    const rise = Math.min(1, Math.max(0, u / 400));
+    const fall = Math.min(1, Math.max(0, 1 - (u - 400 - hold) / 1000));
     const k = Math.min(rise, fall);
     g = Math.max(g, peak * k * k * (3 - 2 * k));
   }

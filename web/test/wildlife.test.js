@@ -115,3 +115,34 @@ test('a herd is not in lockstep: followers lag, stand for their own time, and lo
     }
   }
 });
+
+test('the storm egg: gusts carry the animal downwind and up off its feet, it trudges back in the lulls, and leaves', async () => {
+  const { planGust, drawGust } = await import('../wildlife.js');
+  const { gustAt } = await import('../weather.js');
+  const w = 1440;
+  const h = 900;
+  const st = { camp: { x: w * 0.62, y: h * 0.84, s: 1.9, edge: () => h * 0.75 } };
+  for (const day of [1, 0]) {
+    const e = planGust(seq(4), w, h);
+    const { ctx } = fakeCtx();
+    let maxAir = 0, back = 0, prevX = null, done = false, t = 0;
+    for (; t < 120000 && !done; t += 16.7) {
+      done = drawGust(ctx, e, t, w, h, { day, fire: 1, wx: { storm: 1 } }, st, gustAt(t - 250), () => ({}));
+      maxAir = Math.max(maxAir, e.air);
+      if (prevX !== null && e.x < prevX) back++;
+      prevX = e.x;
+    }
+    assert.equal(e.critter === 'raccoon', day === 0, `${e.critter}: by day a squirrel or chipmunk, at night a raccoon`);
+    assert.ok(done, 'blown right across and out of the scene');
+    assert.ok(t > 6000 && t < 60000, `${(t / 1000).toFixed(0)} s to cross`);
+    assert.ok(maxAir > e.L, 'lifted off its feet');
+    assert.ok(back > 30, 'walks back into the wind between gusts');
+    assert.ok(e.hit.length === 1);
+  }
+  // When the storm passes it is blown out anyway rather than stranded.
+  const e = planGust(seq(5), w, h);
+  const { ctx } = fakeCtx();
+  let t = 0;
+  while (t < 20000 && !drawGust(ctx, e, t, w, h, { day: 1, wx: { storm: 0 } }, st, 0, () => ({}))) t += 16.7;
+  assert.ok(t < 20000, 'cleared within 20 s of calm');
+});

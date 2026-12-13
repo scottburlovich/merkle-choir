@@ -314,6 +314,34 @@ Built and reviewed with the owner in one session. Wildlife is still awaiting the
   - Safari not checked.
   - The demo build (port 8081) predates all of this.
 
+## Weather follow-ups and the storm egg (2026-12-13, awaiting owner review)
+
+- **Smooth weather changes:**
+  - The overcast's cloud texture was rebuilt about 5 times a second during a change, each rebuild stalling a frame. Its noise is now computed once (while the page is idle) and only the shading is redone, in fine steps.
+  - Measured at 1440×900 in Chrome: clear to thunder had 9 frames over 50 ms (max 67 ms) before, and 0 after (max 18 ms). Thunder to cloudy and cloudy to snow: 0 over 50 ms.
+- **Rain and snow stop sooner** than the clouds clear: about 3 times faster, so no drizzle lingers.
+- **Puddles dry and snow melts in sunshine** (daylight under a clear sky), far faster than under cloud.
+- **Storm gusts are short and sharp:** about 9 a minute; each builds over 0.4 s, holds 0.4–1.4 s and drops within a second (the longest measured over 10 minutes: 2.7 s). The wind sound follows each gust within about 60 ms.
+- **Wind in the scene:** the conifers lean and sway with the wind, and bow as each gust sweeps across from the left. The tent leans in a gust; its windward panel is pressed in and its leeward panel bellies out, with a slow ripple, its staked corners fixed.
+- **Fog is thick:** the fog veil had been drawn at about a third of its strength (the mist before it left the canvas's opacity low). Now, in fog, the range is a ghost by day, the sun and moon are hidden, and a lighter haze lies over the camp.
+- **Blizzard:** a new weather state: a storm's wind and gusts with dense, wind-driven snow and a white-out, and no lightning or thunder. The ground is buried in about 10 s. It isn't offered on a tropical sea.
+- **Snow melts round the fire while it burns** (none round the cold pit by day), and partly round the tent.
+- **Snow on the log:** a rounded cap along its top, following its curve, while the snowpack rises round it from the ground; when they meet it is a soft lump. Its foot fades into the ground's own snow colour, and the fire lights it as it lights the ground. Snow throws back firelight about 2.6 times as strongly as grass, so at night snow near the fire reads as snow, not brown earth. Buried in about 13 minutes of steady snow, or 1.5 in a blizzard.
+- **Snow on the fire pit:** on the ash, the stones' tops and the charred logs, only once the fire is out and has stopped smouldering (45 minutes after sunrise). A lit fire melts it off in about 15 s.
+- **Slow melting:** settled snow takes about 10 minutes to melt under overcast, 4 in rain, 1.5 in sunshine; the log's deeper snow 2.5 times as long. (Before: about 40 s in rain, which looked like it vanished.)
+- **Blizzard snow:** about 5,800 fine flakes, with broad veils of blowing snow streaming across the whole view, the camp too, thicker in each gust; driven sideways at about 460 px/s at the base wind and 1,100 px/s in a gust (at 1440 px wide). Measured: 60 fps held (max frame 18 ms).
+- **Parallax:** rain and snow fall in three depths: near drops and flakes larger, faster and brighter, far ones smaller, slower and fainter.
+- **The storm egg (`gust`):**
+  - Only while a storm or blizzard blows; by day a squirrel or chipmunk, at night a raccoon.
+  - Each gust lifts it off its feet and tumbles it across the camp, legs going, with a flurry of leaves. In each lull it lands, gets up and trudges back into the wind, until the next gust bowls it over. In the rare version a camp mug clatters along ahead of it.
+  - Drawn 1.6 times its true scale, or it is too small to read.
+  - Weight 2.5, so the shooting star stays the most common landscape egg.
+- **Tests:** 124 web tests pass: rain stopping before the clouds clear, the new gust shape, the blizzard state, and the storm egg (it crosses, is lifted, walks back between gusts, and is cleared once the storm passes).
+- **Not done:**
+  - The certificates-stop-on-weather-change report was not reproduced: 14 rapid weather changes, by day and night, kept notes flowing with no errors. Exact steps are needed from the owner.
+  - Nothing here has been heard by anyone; the storm egg makes no sound of its own.
+  - Not checked in Safari. The demo build (port 8081) not rebuilt.
+
 ## Owner decisions (2026-12-12)
 
 1. **Eggs:** all of them. S1–S11, O1–O10, L1–L13, C1–C5 and X1–X6. C5 needs the small server change noted above.

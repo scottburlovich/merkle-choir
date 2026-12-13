@@ -420,12 +420,41 @@ export function cloudDensity(above, n) {
 const DECK_W = 320;
 const DECK_H = 150;
 const deckTex = [];
+// The cloud's noise, which no weather changes: computed once per seed.
+const deckNoiseCache = new Map();
+function deckNoise(seed) {
+  let f = deckNoiseCache.get(seed);
+  if (f) return f;
+  f = { n: new Float32Array(DECK_W * DECK_H), relief: new Float32Array(DECK_W * DECK_H), swell: new Float32Array(DECK_W * DECK_H) };
+  const dv = 6 / DECK_W;
+  for (let py = 0; py < DECK_H; py++) {
+    for (let px = 0; px < DECK_W; px++) {
+      const u = px / DECK_W;
+      // Large, soft masses, wider than tall (cloud lies in layers), with only faint finer detail.
+      const v = (py / DECK_W) * 2.2;
+      const form = (y) => fbm(u, y, seed, 4, 2, 0.42);
+      const j = py * DECK_W + px;
+      f.n[j] = form(v);
+      // Light from above: where the cloud thickens downward it is a mass's top, lit; where it thins
+      // downward, an underside in shadow. Gentle, so it shapes the masses without mottling them.
+      f.relief[j] = form(v + dv) - form(v - dv);
+      // In a storm, broad slow swells: lowerings that hang down and darker masses.
+      f.swell[j] = fbm(u, py / DECK_W + 3, seed + 7, 2) - 0.5;
+    }
+  }
+  deckNoiseCache.set(seed, f);
+  return f;
+}
+
+// Computed while the page is idle, so the first overcast doesn't stall a frame (measured 67 ms).
+globalThis.requestIdleCallback?.(() => { deckNoise(3); deckNoise(4); });
+
 function deckLayer(k, wx, day, deck, baseY, h, seed) {
-  const key = [Math.round(baseY / 3), Math.round(wx.storm * 20), Math.round(Math.max(wx.rain, wx.snow) * 20), Math.round(day * 30), seed].join();
-  const t = (deckTex[k] ??= { key: null, c: null, at: -Infinity });
-  const now = performance.now();
-  if (t.key === key || (t.c && now - t.at < 200)) return t.c;
-  t.at = now;
+  // Fine steps, so a change of weather moves the cloud smoothly (the noise is computed once per seed
+  // below, so a rebuild is cheap: measured stalls of 67 ms when every rebuild recomputed it).
+  const key = [Math.round(baseY), Math.round(wx.storm * 100), Math.round(Math.max(wx.rain, wx.snow) * 100), Math.round(day * 100), seed].join();
+  const t = (deckTex[k] ??= { key: null, c: null });
+  if (t.key === key) return t.c;
   t.key = key;
   if (!t.c) {
     t.c = document.createElement('canvas');
@@ -440,22 +469,16 @@ function deckLayer(k, wx, day, deck, baseY, h, seed) {
   const [L, B, U] = [rgb(lit), rgb(base), rgb(under)];
   const span = h * 0.8; // the texture covers the top 80% of the view
   const storm = wx.storm;
+  const F = deckNoise(seed);
   for (let py = 0; py < DECK_H; py++) {
     const y = (py / DECK_H) * span;
     const up = (baseY - y) / (h * 0.1); // tenths of the view above the base
     const top = y / Math.max(1, baseY); // 0 at the top of the view, 1 at the base
     for (let px = 0; px < DECK_W; px++) {
-      const u = px / DECK_W;
-      // Large, soft masses, wider than tall (cloud lies in layers), with only faint finer detail.
-      const v = (py / DECK_W) * 2.2;
-      const form = (y) => fbm(u, y, seed, 4, 2, 0.42);
-      const n = form(v);
-      // Light from above: where the cloud thickens downward it is a mass's top, lit; where it thins
-      // downward, an underside in shadow. Gentle, so it shapes the masses without mottling them.
-      const dv = 6 / DECK_W;
-      const relief = (form(v + dv) - form(v - dv)) * (2.5 + 2 * storm);
-      // In a storm, broad slow swells: lowerings that hang down and darker masses.
-      const swell = storm ? (fbm(u, py / DECK_W + 3, seed + 7, 2) - 0.5) * 2.4 * storm : 0;
+      const j = py * DECK_W + px;
+      const n = F.n[j];
+      const relief = F.relief[j] * (2.5 + 2 * storm);
+      const swell = F.swell[j] * 2.4 * storm;
       const a = cloudDensity(up + swell, n);
       // Shade: lit at the top, darkening to the underside; brighter and darker billows within it.
       const sh = Math.min(1, Math.max(0, (top - 0.55) / 0.45 + swell * 0.25));
@@ -686,8 +709,33 @@ function drawClouds(ctx, wx, st, w, h, now, day) {
 // Rain's slant (sideways per unit fallen) at time t (ms): a steady base wind, and in a storm separate
 // gusts (weather.js gustAt) that drive the rain near-sideways at their height, then die back to the base.
 export function rainSlant(wx, t) {
-  return 0.12 + wx.wind * 0.5 + wx.storm * (0.2 + 0.85 * gustAt(t));
+  return 0.12 + wx.wind * 0.5 + wx.storm * (0.2 + 1.1 * gustAt(t));
 }
+
+// In a blizzard, blowing snow: broad veils streaming across the whole view with the snow, the camp too,
+// thickening as each gust drives more of it, so the near objects are half seen through it.
+function drawBlowingSnow(ctx, wx, st, w, h, now, day) {
+  const k = wx.storm * wx.snow;
+  if (k < 0.05) return;
+  const g = gustAt(now - 250) * wx.storm;
+  const c = mix('#7d8796', '#f1f4f7', day);
+  ctx.globalAlpha = Math.min(0.5, k * (0.12 + 0.22 * g)); // the white-out over everything
+  ctx.fillStyle = c;
+  ctx.fillRect(0, 0, w, h);
+  const m = glow(c, 64);
+  const run = st.snowRun ?? 0;
+  for (let i = 0; i < 7; i++) {
+    const span = w * 1.9;
+    const x = (((w * 0.29 * i + run * (0.8 + 0.12 * i)) % span) + span) % span - w * 0.6;
+    const y = h * (0.2 + 0.11 * i) + Math.sin(now * 0.0007 + i * 2.1) * h * 0.03;
+    ctx.globalAlpha = Math.min(0.6, k * (0.18 + 0.4 * g) * (0.7 + 0.3 * Math.sin(i * 1.7)));
+    ctx.drawImage(m, x, y - h * 0.18, w * 0.75, h * 0.36);
+  }
+  ctx.globalAlpha = 1;
+}
+
+// The depths rain and snow fall in, as a scale on size and speed: far, middle, near.
+const DEPTHS = [0.55, 0.85, 1.3];
 
 function drawRain(ctx, wx, st, w, h, now, color, alpha, size = 1, layers = 1) {
   const n = Math.round(wx.rain * st.wxs.drops.length);
@@ -699,33 +747,54 @@ function drawRain(ctx, wx, st, w, h, now, color, alpha, size = 1, layers = 1) {
   st.rainAt = now;
   st.rainRun = (st.rainRun ?? 0) + dt * slant;
   ctx.strokeStyle = color;
-  ctx.globalAlpha = alpha;
-  ctx.lineWidth = Math.min(1, 0.4 + size);
-  ctx.beginPath();
-  for (let k = 0; k < layers; k++) {
-    for (let i = 0; i < n; i++) {
-      const d = st.wxs.drops[i];
-      const y = ((d.y * h + k * 0.53 * h + now * 0.9 * d.v * (0.8 + 0.2 * size)) % (h + 40)) - 20;
-      const x = (((d.x * w + k * 0.37 * w + st.rainRun * 0.9 * d.v * (0.8 + 0.2 * size)) % w) + w) % w;
-      const len = (14 + 16 * d.l) * size;
-      ctx.moveTo(x, y);
-      ctx.lineTo(x - slant * len, y - len);
+  // Parallax: the drops fall in three depths, far ones shorter, slower, thinner and fainter.
+  for (const [z, dz] of DEPTHS.entries()) {
+    ctx.globalAlpha = alpha * (0.45 + 0.45 * dz);
+    ctx.lineWidth = Math.min(1.4, (0.4 + size) * (0.55 + 0.45 * dz));
+    ctx.beginPath();
+    for (let k = 0; k < layers; k++) {
+      for (let i = z; i < n; i += DEPTHS.length) {
+        const d = st.wxs.drops[i];
+        const v = 0.9 * d.v * (0.8 + 0.2 * size) * dz;
+        const y = ((d.y * h + k * 0.53 * h + now * v) % (h + 40)) - 20;
+        const x = (((d.x * w + k * 0.37 * w + st.rainRun * v) % w) + w) % w;
+        const len = (14 + 16 * d.l) * size * dz;
+        ctx.moveTo(x, y);
+        ctx.lineTo(x - slant * len, y - len);
+      }
     }
+    ctx.stroke();
   }
-  ctx.stroke();
   ctx.globalAlpha = 1;
 }
 
 function drawSnow(ctx, wx, st, w, h, now, day) {
   const n = Math.round(wx.snow * st.wxs.flakes.length);
   if (!n) return;
+  // Falling and drifting both build up frame by frame, so a gust drives the snow sideways and a change of
+  // weather never makes the flakes jump. Snow is light: in a storm it flies flatter than the rain, and
+  // faster, and further offset falls of flakes thicken it to a blizzard's density, smeared by the wind.
+  const dt = Math.min(100, Math.max(0, now - (st.snowAt ?? now)));
+  st.snowAt = now;
+  // In a blizzard, about 450 px/s sideways at the base wind and 1100 px/s in a gust (ordinary snow drifts
+  // at its old slope, about 0.15 across for each 1 down).
+  const fall = 0.05 * (1 + 3 * wx.storm);
+  st.snowFall = (st.snowFall ?? 0) + dt * fall;
+  st.snowRun = (st.snowRun ?? 0) + dt * fall * rainSlant(wx, now) * (0.6 + 2.4 * wx.storm);
   ctx.fillStyle = mix('#9aa3b8', '#ffffff', day);
-  for (let i = 0; i < n; i++) {
-    const f = st.wxs.flakes[i];
-    const y = (f.y * h + now * 0.05 * f.v) % h;
-    const x = (((f.x * w + Math.sin(now * 0.0011 * f.v + f.p) * 14 + y * wx.wind * 0.6) % w) + w) % w;
-    ctx.globalAlpha = 0.55 + 0.35 * (f.s / 3);
-    ctx.fillRect(x, y, f.s, f.s);
+  const layers = 1 + Math.round(15 * wx.storm); // a blizzard: about 5,800 flakes
+  // Wind-blown snow is fine and dry: smaller flakes, drawn a little longer than tall as they race past.
+  const fh = 1 - 0.45 * wx.storm;
+  const fw = fh * (1 + 1.2 * wx.storm);
+  for (let k = 0; k < layers; k++) {
+    for (let i = 0; i < n; i++) {
+      const f = st.wxs.flakes[i];
+      const dz = DEPTHS[i % DEPTHS.length]; // parallax: far flakes smaller, slower and fainter
+      const y = (((f.y * h + k * 0.53 * h + st.snowFall * f.v * dz) % h) + h) % h;
+      const x = (((f.x * w + k * 0.37 * w + Math.sin(now * 0.0011 * f.v + f.p) * 14 * dz + st.snowRun * f.v * dz) % w) + w) % w;
+      ctx.globalAlpha = (0.55 + 0.35 * (f.s / 3)) * (0.5 + 0.4 * dz);
+      ctx.fillRect(x, y, Math.max(1.3, f.s * fw * dz), Math.max(1, f.s * fh * dz)); // never under a pixel, or it vanishes
+    }
   }
   ctx.globalAlpha = 1;
 }
@@ -849,12 +918,34 @@ export function drawCampsite(ctx, w, h, x, y, s, day, ground, fire = 1 - day, co
   let g = ctx.createLinearGradient(0, back, 0, h);
   g.addColorStop(0, soil);
   g.addColorStop(1, mix(soil, '#000000', 0.3));
+  // The ground's colour at a height (before firelight), so snow drawn on it later can match it exactly.
+  edge.colorAt = (yy) => mix(soil, '#000000', 0.3 * Math.max(0, Math.min(1, (yy - back) / (h - back))));
   ctx.fillStyle = g;
   ctx.beginPath();
   ctx.moveTo(0, h);
   for (let gx = 0; gx <= w; gx += 12) ctx.lineTo(gx, edge(gx));
   ctx.lineTo(w, h);
   ctx.fill();
+  if (snow > 0.05) {
+    // Settled snow melts back from the fire's heat while it burns (as it builds and dies, so does the melt),
+    // leaving wet ground round it; and partly round the tent, trodden and warmed. Soft-edged ovals.
+    const bare = mix(mix(mix(mix(ground, '#050608', 0.3), '#4f5c45', 0.5 * day), '#000000', 0.18 + 0.12 * snow), snowLight(day), 0.04);
+    for (const [cx, cy, r, k] of [[x, y, 95 * s, Math.min(1, fire * 1.5)], [x - 160 * s, y - 6 * s, 125 * s, 0.6]]) {
+      if (k < 0.01) continue;
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.scale(1, 0.3);
+      const m = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
+      m.addColorStop(0, rgba(bare, k * snow));
+      m.addColorStop(0.55, rgba(bare, k * snow * 0.85));
+      m.addColorStop(1, rgba(bare, 0));
+      ctx.fillStyle = m;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, TAU);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
   // The brow: grass along the edge catching the light, with rocks and low shrubs here and there.
   ctx.strokeStyle = mix(soil, '#c9d29a', 0.35);
   ctx.globalAlpha = day; // sunlit grass on the brow: by day only
@@ -894,9 +985,11 @@ export function drawCampsite(ctx, w, h, x, y, s, day, ground, fire = 1 - day, co
     ctx.save();
     ctx.translate(x, y);
     ctx.scale(1, 0.32);
+    // Snow throws back far more of the firelight than grass does (albedo about 0.8 against 0.2).
+    const bright = Math.min(0.9, glow * (1 + 1.6 * snow));
     const pool = ctx.createRadialGradient(0, 0, 0, 0, 0, 260 * s);
-    pool.addColorStop(0, `rgba(255, 140, 60, ${0.34 * glow})`);
-    pool.addColorStop(0.5, `rgba(255, 120, 50, ${0.12 * glow})`);
+    pool.addColorStop(0, `rgba(255, 150, 70, ${0.34 * bright})`);
+    pool.addColorStop(0.5, `rgba(255, 130, 60, ${0.12 * bright})`);
     pool.addColorStop(1, 'rgba(255, 110, 40, 0)');
     ctx.fillStyle = pool;
     ctx.beginPath();
@@ -970,14 +1063,22 @@ export function drawCampsite(ctx, w, h, x, y, s, day, ground, fire = 1 - day, co
   // The tent: a ridge tent seen from the front and a little to its left, so its left side recedes. A fly
   // sheet over the frame, the door zipped open with its flap tied back, a lantern inside at night.
   const k = 0.82 * s; // further back than the fire, so smaller
+  // The wind on it: a steady push and, in a storm, each gust. The frame leans downwind a little and the fly
+  // sheet billows and flaps, faster and harder the stronger it blows.
+  const blow = (cond.wind ?? 0.15) * 0.35 + (cond.gust ?? 0);
+  // Fixed, slow rates (about 0.7 and 1.6 billows a second): only the size follows the wind. Scaling the rate by
+  // the wind made the phase leap with every change of gust (it multiplies the whole clock), and the cloth shook.
+  const flut = (a) => blow * (Math.sin(now * 0.0044 + a) * 0.8 + Math.sin(now * 0.0101 + 2.3 * a) * 0.2);
+  const push = cond.gust ?? 0; // the gust's smooth rise and fall: presses the windward panel in, bellies the leeward out
+  const lean = (cond.gust ?? 0) * 10 * k + (cond.wind ?? 0.15) * 2 * k; // follows the gust's smooth rise and fall
   const tx = x - 160 * s;
   const ty = y - 12 * s; // its front hem, on the ground behind the fire's line
   const tw = 58 * k; // half the front's width
   const th = 80 * k;
   const dx = -70 * k; // the ridge runs back and up to the left
   const dy = -14 * k;
-  const A = [tx, ty - th]; // front apex
-  const B = [tx + dx, ty - th + dy]; // back apex
+  const A = [tx + lean, ty - th + Math.abs(lean) * 0.15]; // front apex
+  const B = [tx + dx + lean * 0.7, ty - th + dy]; // back apex
   const FL = [tx - tw, ty];
   const FR = [tx + tw, ty];
   const BL = [tx - tw + dx, ty + dy];
@@ -1011,7 +1112,9 @@ export function drawCampsite(ctx, w, h, x, y, s, day, ground, fire = 1 - day, co
   ctx.moveTo(A[0], A[1]);
   ctx.lineTo(B[0], B[1]);
   ctx.lineTo(BL[0], BL[1]);
-  ctx.lineTo(FL[0], FL[1]);
+  // The side panel's hem lifts and snaps in the wind.
+  ctx.quadraticCurveTo((BL[0] + FL[0]) / 2, (BL[1] + FL[1]) / 2 - 2 * k - flut(1) * 2.5 * k, FL[0], FL[1]);
+  ctx.closePath();
   ctx.fill();
   ctx.strokeStyle = lerp(fabric, '#000000', 0.45);
   ctx.lineWidth = Math.max(0.6, 0.6 * s);
@@ -1026,10 +1129,11 @@ export function drawCampsite(ctx, w, h, x, y, s, day, ground, fire = 1 - day, co
   g.addColorStop(1, warm(fabric, 0.65));
   ctx.fillStyle = g;
   ctx.beginPath();
-  ctx.moveTo(FL[0] - 4 * s, FL[1]); // the fly flares a little at the hem
-  ctx.lineTo(A[0], A[1]);
-  ctx.lineTo(FR[0] + 4 * s, FR[1]);
-  ctx.quadraticCurveTo(tx, ty - 5 * s, FL[0] - 4 * s, FL[1]);
+  // The fly flares a little at the hem, its corners staked down; between them the panels give to the wind.
+  ctx.moveTo(FL[0] - 4 * s, FL[1]);
+  ctx.quadraticCurveTo((FL[0] + A[0]) / 2 + push * 5 * k - flut(3) * 1.5 * k, (FL[1] + A[1]) / 2, A[0], A[1]);
+  ctx.quadraticCurveTo((FR[0] + A[0]) / 2 + push * 9 * k + flut(4) * 1.5 * k, (FR[1] + A[1]) / 2 - push * 2 * k, FR[0] + 4 * s, FR[1]);
+  ctx.quadraticCurveTo(tx, ty - 5 * s - flut(6) * 2 * k, FL[0] - 4 * s, FL[1]);
   ctx.fill();
   // The door: an arch, zipped open; inside dark by day, lantern-lit at night.
   const dh = th * 0.66;
@@ -1049,7 +1153,7 @@ export function drawCampsite(ctx, w, h, x, y, s, day, ground, fire = 1 - day, co
   ctx.beginPath();
   ctx.moveTo(tx - dw, ty);
   ctx.quadraticCurveTo(tx - dw * 0.9, ty - dh * 0.8, tx, ty - dh);
-  ctx.quadraticCurveTo(tx - dw * 1.25, ty - dh * 0.55, tx - dw * 1.35, ty);
+  ctx.quadraticCurveTo(tx - dw * (1.25 + flut(7) * 0.15), ty - dh * 0.55, tx - dw * (1.35 + flut(8) * 0.12), ty);
   ctx.fill();
   ctx.strokeStyle = mix('#c9a24a', '#e8c35a', day); // the tie
   ctx.lineWidth = Math.max(0.8, 0.9 * s);
@@ -1087,7 +1191,9 @@ export function drawCampsite(ctx, w, h, x, y, s, day, ground, fire = 1 - day, co
 // The log to sit on, in front of the fire at (x, y) and a little right, nearest the viewer: drawn after the
 // fire so it stands in front. Tapered, angled across the view, lit from above by day; at night a silhouette
 // with the firelight catching its top. Bark, knots, a broken branch and a sawn end with rings.
-export function drawCampLog(ctx, x, y, s, day, fire = 1 - day) {
+// snowDepth 0..1: snow settled on it, from a cap along its top to a drift that buries it, branch and all.
+// groundAt(y): the ground's colour at a height (drawCampsite's edge.colorAt), for the snowpack to fade into.
+export function drawCampLog(ctx, x, y, s, day, fire = 1 - day, snowDepth = 0, groundAt = null) {
   const night = 1 - day;
   const glow = night * fire; // firelight on the log, as big as the fire
   ctx.globalAlpha = 1;
@@ -1101,6 +1207,7 @@ export function drawCampLog(ctx, x, y, s, day, fire = 1 - day) {
   };
   let g;
   ctx.save();
+  const base = ctx.getTransform(); // before the log's tilt: for the firelight on its snow
   const lx = x + 34 * s;
   const ly = y + 40 * s;
   const L = 50 * s; // half its length
@@ -1169,12 +1276,111 @@ export function drawCampLog(ctx, x, y, s, day, fire = 1 - day) {
     ctx.ellipse(lx - L, ly, r0 * 0.34 * k, r0 * 0.86 * k, 0, 0, TAU);
     ctx.stroke();
   }
+  if (snowDepth > 0.01) {
+    // Snow builds as it does on a real log: a rounded cap along the top, following its curve and draping a
+    // little over the front, and the snowpack rising round it from the ground. When the pack reaches the cap
+    // the log is a soft lump. Drawn in the log's frame, so the pack lies on the ground the log lies on.
+    // Unlit colours, as the ground's snow is; the fire's light goes on after, as it does on the ground.
+    const top = snowLight(day);
+    // The fire's light on the snow just filled: the same pool on the ground round the fire and the same glow
+    // from the flames that light the ground's snow, clipped to the snow, so the two match.
+    const firelit = () => {
+      if (glow < 0.01) return;
+      ctx.save();
+      ctx.clip();
+      ctx.setTransform(base);
+      ctx.translate(x, y);
+      ctx.scale(1, 0.32);
+      const bright = Math.min(0.9, glow * 2.6); // as on the ground's snow (drawCampsite)
+      const pool = ctx.createRadialGradient(0, 0, 0, 0, 0, 260 * s);
+      pool.addColorStop(0, `rgba(255, 150, 70, ${0.34 * bright})`);
+      pool.addColorStop(0.5, `rgba(255, 130, 60, ${0.12 * bright})`);
+      pool.addColorStop(1, 'rgba(255, 110, 40, 0)');
+      ctx.fillStyle = pool;
+      ctx.fillRect(-300 * s, -300 * s, 600 * s, 600 * s);
+      ctx.setTransform(base);
+      sprite(ctx, '#ff8a3c', 190 * s, x, y - 60 * s * fire * 0.3, 0.28 * (0.25 + 0.75 * night) * fire * 0.62);
+      ctx.restore();
+    };
+    const logTop = (u) => {
+      const k = (u + 1) / 2; // the bark's top edge, the same curve it was drawn with
+      return (1 - k) ** 2 * (ly - r0) + 2 * (1 - k) * k * (ly - r0 * 1.05 - s) + k * k * (ly - r1);
+    };
+    const capT = r0 * (0.12 + 0.7 * Math.sqrt(Math.min(1, snowDepth / 0.6)));
+    const lump = (u) => 1 + 0.1 * Math.sin(u * 9 + 1.3) + 0.06 * Math.sin(u * 23);
+    // Every snow edge is feathered: a blur in the snow's own colour, so it melts into what is behind.
+    const feather = (c) => {
+      ctx.shadowColor = c;
+      ctx.shadowBlur = 4 * s;
+    };
+    // The cap: thickest along the middle, thinning to rounded ends; its front edge drapes a little.
+    ctx.fillStyle = top;
+    feather(top);
+    ctx.beginPath();
+    const N = 36;
+    for (let i = 0; i <= N; i++) {
+      const u = -0.99 + (i / N) * 1.98;
+      const y = logTop(u) - capT * Math.max(0, 1 - u * u) ** 0.3 * lump(u);
+      i ? ctx.lineTo(lx + u * L, y) : ctx.moveTo(lx + u * L, y);
+    }
+    for (let i = N; i >= 0; i--) {
+      const u = -0.99 + (i / N) * 1.98;
+      ctx.lineTo(lx + u * L, logTop(u) + r0 * (0.12 + 0.3 * snowDepth) * Math.sqrt(Math.max(0, 1 - u * u)));
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    firelit();
+    // Its soft shadow on the bark below the drape.
+    ctx.strokeStyle = 'rgba(20, 24, 32, 0.12)';
+    ctx.lineWidth = Math.max(1, 1.6 * s);
+    ctx.beginPath();
+    for (let i = 0; i <= N; i++) {
+      const u = -0.95 + (i / N) * 1.9;
+      const y = logTop(u) + r0 * (0.12 + 0.3 * snowDepth) * Math.sqrt(Math.max(0, 1 - u * u)) + 0.6 * s;
+      i ? ctx.lineTo(lx + u * L, y) : ctx.moveTo(lx + u * L, y);
+    }
+    ctx.stroke();
+    // The snowpack round it, from the ground up: a rounded hump, highest along the log and falling away
+    // past its ends, whose foot fades into the ground's own snow (its exact colour there), so it has no edge.
+    const b = ease01((snowDepth - 0.1) / 0.9);
+    if (b > 0.01) {
+      const H = (2.1 * r0 + capT * 0.9) * b;
+      const reach = 1.1 + 0.3 * b;
+      const foot = ly + r0 * 2.2;
+      const g2 = ctx.createLinearGradient(0, ly + r0 - H, 0, foot);
+      const under = groundAt ? groundAt(foot) : mix(top, '#000000', 0.2);
+      g2.addColorStop(0, top);
+      g2.addColorStop(0.55, mix(top, under, 0.45));
+      g2.addColorStop(1, under);
+      ctx.fillStyle = g2;
+      ctx.beginPath();
+      for (let i = 0; i <= N; i++) {
+        const u = -reach + (i / N) * 2 * reach;
+        const env = Math.sqrt(Math.max(0, 1 - (u / reach) ** 2)); // a half-ellipse: rounded all along
+        const y = foot - (foot - ly - r0 + H) * env * (1 + 0.4 * (lump(u * 0.7 + 2) - 1)); // from the foot, meeting it at the ends
+        i ? ctx.lineTo(lx + u * L, Math.min(y, foot)) : ctx.moveTo(lx + u * L, foot);
+      }
+      ctx.lineTo(lx + reach * L, foot);
+      ctx.closePath();
+      feather(mix(top, under, 0.3));
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      firelit();
+    }
+  }
   ctx.restore();
 }
 
+const ease01 = (v) => {
+  const c = Math.max(0, Math.min(1, v));
+  return c * c * (3 - 2 * c);
+};
+
 // A campfire at (x, y) on the ground, s its scale: a stone ring, crossed logs, layered flames that flicker,
 // lean with the wind and burn lower in rain, embers rising, and a glow on the ground. Night only.
-export function drawCampfire(ctx, x, y, s, now, day, wx = CLEAR_WX, fire = 1 - day, smoke = 0) {
+// snow 0..1: snow settled on the cold pit (on the ash, the stones' tops and the charred logs).
+export function drawCampfire(ctx, x, y, s, now, day, wx = CLEAR_WX, fire = 1 - day, smoke = 0, snow = 0) {
   // fire 0..1 (daytime.fireAt): the flames grow before sunset and die down before sunrise; never fade.
   const burning = fire > 0.01; // by day the pit is still there: stones, ash and charred logs, cold
   const t = now / 1000;
@@ -1194,6 +1400,15 @@ export function drawCampfire(ctx, x, y, s, now, day, wx = CLEAR_WX, fire = 1 - d
   ctx.beginPath();
   ctx.ellipse(x, y + 2 * s, 24 * s, 6.5 * s, 0, 0, TAU);
   ctx.fill();
+  const snowC = snowLight(day);
+  if (snow > 0.01) {
+    ctx.globalAlpha = Math.min(1, snow * 1.3);
+    ctx.fillStyle = snowC;
+    ctx.beginPath();
+    ctx.ellipse(x, y + 1 * s, 24 * s, 6.5 * s, 0, 0, TAU);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  }
   // Stones (back half), lit on their fire side at night.
   const lit = (c) => mix(c, '#ff9a4a', 0.35 * night * fire);
   const stones = (front) => {
@@ -1203,8 +1418,22 @@ export function drawCampfire(ctx, x, y, s, now, day, wx = CLEAR_WX, fire = 1 - d
       ctx.globalAlpha = 1;
       ctx.fillStyle = lit(mix('#57514c', '#8c8782', day)); // lighter than the firelit ground, so the ring shows
       ctx.beginPath();
-      ctx.ellipse(x + Math.cos(a) * 29 * s, y + 2 * s + Math.sin(a) * 8 * s, (5 + (k % 3)) * s, (3.2 + (k % 2)) * s, 0, 0, TAU);
+      const sx = x + Math.cos(a) * 29 * s;
+      const sy = y + 2 * s + Math.sin(a) * 8 * s;
+      const rx = (5 + (k % 3)) * s;
+      const ry = (3.2 + (k % 2)) * s;
+      ctx.ellipse(sx, sy, rx, ry, 0, 0, TAU);
       ctx.fill();
+      if (snow > 0.01) {
+        // A cap of snow on its top.
+        ctx.globalAlpha = Math.min(1, snow * 1.5);
+        ctx.fillStyle = snowC;
+        ctx.beginPath();
+        ctx.ellipse(sx, sy - ry * (0.35 + 0.25 * snow), rx * 0.9, ry * (0.45 + 0.4 * snow), 0, Math.PI, 0);
+        ctx.ellipse(sx, sy - ry * (0.35 + 0.25 * snow), rx * 0.9, ry * 0.25, 0, 0, Math.PI);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      }
     }
   };
   stones(false);
@@ -1220,6 +1449,13 @@ export function drawCampfire(ctx, x, y, s, now, day, wx = CLEAR_WX, fire = 1 - d
     for (const e of [-len, len]) {
       ctx.beginPath();
       ctx.ellipse(e * s, 0, 2.2 * s, 3.5 * s, 0, 0, TAU);
+      ctx.fill();
+    }
+    if (snow > 0.01) {
+      ctx.globalAlpha = Math.min(1, snow * 1.5);
+      ctx.fillStyle = snowC;
+      ctx.beginPath();
+      ctx.ellipse(0, -3.5 * s, len * s, (1 + 2.5 * snow) * s, 0, Math.PI, 0);
       ctx.fill();
     }
     ctx.restore();
@@ -1342,15 +1578,28 @@ const landscape = {
     const dt = Math.min(0.2, Math.max(0, (now - (st.coverAt ?? now)) / 1000));
     st.coverAt = now;
     const cl = (v) => Math.max(0, Math.min(1, v));
-    st.snowCover = cl((st.snowCover ?? 0) + dt * (wx.snow > 0.05 ? wx.snow / 50 : -(1 + 3 * wx.rain) / 240));
-    st.wet = cl((st.wet ?? 0) + dt * (wx.rain > 0.05 ? wx.rain / 40 : -1 / 300));
+    // Sun on the ground (daylight under a clear sky) dries the puddles and melts the snow far faster.
+    const sun = day * (1 - wx.cloud);
+    // Settling over about 50 s in ordinary snow; a blizzard (storm) buries the ground in about 10 s.
+    // Melting is slow: about 10 minutes under overcast, 4 in rain, 1.5 in sunshine (measured before: 40 s
+    // in rain, which read as the snow vanishing). The deep snow on the log takes 2.5 times as long.
+    const thaw = (1 + 2.2 * wx.rain + 6 * sun) / 600;
+    st.snowCover = cl((st.snowCover ?? 0) + dt * (wx.snow > 0.05 ? (wx.snow * (1 + 4 * wx.storm)) / 50 : -thaw));
+    // Depth on the log: deep enough to bury it after about 13 minutes of steady snow, 1.5 in a blizzard.
+    st.snowDepth = cl((st.snowDepth ?? 0) + dt * (wx.snow > 0.05 ? (wx.snow * (1 + 4 * wx.storm)) / 480 : -thaw / 2.5));
+    st.wet = cl((st.wet ?? 0) + dt * (wx.rain > 0.05 ? wx.rain / 40 : -(0.4 + 4 * sun) / 120));
+    // Snow on the fire pit: only once it is out and cold (the embers smoulder for 45 minutes after sunrise,
+    // so not until well after it went out), at the ground's rate; a lit fire melts it off in about 15 s.
+    const pitFire = tod.fire ?? 1 - day;
+    const pitCold = pitFire <= 0.01 && (tod.smoke ?? 0) <= 0.01;
+    st.pitSnow = cl((st.pitSnow ?? 0) + dt * (pitFire > 0.01 ? -(0.1 + pitFire) / 15 : pitCold && wx.snow > 0.05 ? (wx.snow * (1 + 4 * wx.storm)) / 50 : -thaw));
     const pal = weathered(palette(tod.e), wx, day, tod.season, st.snowCover);
     // Sky: a live gradient (one fill a frame).
     const sky = ctx.createLinearGradient(0, 0, 0, h * 0.9);
     pal.sky.forEach((c, i) => sky.addColorStop([0, 0.35, 0.58, 0.7, 0.78, 1][i], c));
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, w, h);
-    const clear = 1 - Math.max(wx.cloud * 0.92, wx.fog * 0.8); // cloud and fog hide the stars, sun and moon
+    const clear = 1 - Math.max(wx.cloud * 0.92, Math.min(1, wx.fog * 1.12)); // cloud and fog hide the stars, sun and moon
     if (pal.stars * clear > 0.01) {
       ctx.globalAlpha = pal.stars * clear;
       ctx.drawImage(st.stars, 0, 0, w, h);
@@ -1401,6 +1650,7 @@ const landscape = {
     }
     ctx.globalAlpha = 1;
     ctx.drawImage(st.front, 0, 0, w, h);
+    drawTrees(ctx, st, pal, w, h, now, wx);
     // The overcast, down to its base at a real height over the range (it hides the peaks above it).
     const deck = deckOf(wx);
     const baseY = Math.max(h * 0.08, altY(CAMP_M + cloudBaseM(wx), h * 0.62, st.peakY)); // 0.62: the high range's foot
@@ -1429,14 +1679,18 @@ const landscape = {
       ctx.globalAlpha = 0.07 + wx.fog * 0.3;
       ctx.drawImage(m, x, s.y - 30 - wx.fog * 60, w * 0.7, 60 + wx.fog * 160);
     }
-    // Fog: thickest over the far ridges, thinner close by (under the names, which stay crisp).
+    // Fog: thick enough in a real fog (0.85) to leave the range a ghost and the forest a shadow, thinner close
+    // by (under the names, which stay crisp); the camp gets its own lighter haze once it is drawn.
+    const fogC = mix('#2a2f3c', '#d3d7dd', Math.min(1, day * 1.4));
     if (wx.fog > 0.02) {
       const veil = ctx.createLinearGradient(0, 0, 0, h);
-      const c = mix('#2a2f3c', '#d3d7dd', Math.min(1, day * 1.4));
-      veil.addColorStop(0, rgba(c, wx.fog * 0.5));
-      veil.addColorStop(0.62, rgba(c, wx.fog * 0.95));
-      veil.addColorStop(0.8, rgba(c, wx.fog * 0.7));
-      veil.addColorStop(1, rgba(c, wx.fog * 0.3));
+      const c = fogC;
+      const a = (k) => Math.min(0.97, wx.fog * k);
+      veil.addColorStop(0, rgba(c, a(0.9)));
+      veil.addColorStop(0.62, rgba(c, a(1.12)));
+      veil.addColorStop(0.75, rgba(c, a(0.95)));
+      veil.addColorStop(1, rgba(c, a(0.4)));
+      ctx.globalAlpha = 1; // the mist above leaves it at a third, which made every fog thin
       ctx.fillStyle = veil;
       ctx.fillRect(0, 0, w, h);
     }
@@ -1447,9 +1701,18 @@ const landscape = {
     const cs = (1.9 * Math.min(w, h)) / 900;
     const fire = tod.fire ?? 1 - day;
     // Where the camp is, for the animals that wander through it, and its ground's edge, which hides the meadow behind.
-    st.camp = { x: fx, y: fy, s: cs, edge: drawCampsite(ctx, w, h, fx, fy, cs, day, pal.ridge[3], fire, { snow: st.snowCover, wet: st.wet, sky: mix(pal.sky[1], '#9aa3ad', 0.5 * deck * day), rain: wx.rain, now }) };
-    drawCampfire(ctx, fx, fy, cs, now, day, wx, fire, tod.smoke ?? 0);
-    drawCampLog(ctx, fx, fy, cs, day, fire);
+    st.camp = { x: fx, y: fy, s: cs, edge: drawCampsite(ctx, w, h, fx, fy, cs, day, pal.ridge[3], fire, { snow: st.snowCover, wet: st.wet, sky: mix(pal.sky[1], '#9aa3ad', 0.5 * deck * day), rain: wx.rain, now, wind: wx.wind, gust: wx.storm * gustAt(now - 250) }) };
+    drawCampfire(ctx, fx, fy, cs, now, day, wx, fire, tod.smoke ?? 0, st.pitSnow);
+    drawCampLog(ctx, fx, fy, cs, day, fire, st.snowDepth, st.camp.edge.colorAt);
+    if (wx.fog > 0.2) {
+      // The fog round the camp: the tent and the far side of the terrace soften, the ground at your feet clear.
+      const haze = ctx.createLinearGradient(0, h * 0.7, 0, h);
+      haze.addColorStop(0, rgba(fogC, (wx.fog - 0.2) * 0.55));
+      haze.addColorStop(1, rgba(fogC, (wx.fog - 0.2) * 0.1));
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = haze;
+      ctx.fillRect(0, h * 0.7, w, h * 0.3);
+    }
     // Golden-hour light over everything: a warm wash, strongest on the sun's side.
     if (gold > 0.01) {
       ctx.save();
@@ -1464,6 +1727,7 @@ const landscape = {
     }
     drawRain(ctx, wx, st, w, h, now, mix('#8c96ad', '#dde4ee', day), 0.22 + 0.2 * day);
     drawSnow(ctx, wx, st, w, h, now, day);
+    drawBlowingSnow(ctx, wx, st, w, h, now, day);
     ctx.globalAlpha = 1;
   },
   // Night: a firefly (flickering warm glow). Day: a dandelion seed. A suspicious name is a red lantern either way.
@@ -1681,6 +1945,41 @@ function driftMark(ctx, kind, x, y, a, now, born, wind) {
   ctx.restore();
 }
 
+// Conifers standing on the hill lines: narrow spires, a little taller than wide, drawn each frame so they
+// bend in the wind: leaning downwind (to the right, as the rain blows) with it, swaying, and bowing hard
+// as each storm gust sweeps across from the left. The forest behind the meadow is clipped to above the
+// meadow's crest (the meadow, in front, hides its foot), and takes a little of the haze laid over its hills.
+function drawTrees(ctx, st, pal, w, h, now, wx) {
+  const meadow = st.ridges.find((L) => L.meadow);
+  st.ridges.forEach((L, i) => {
+    if (!L.trees) return;
+    ctx.save();
+    if (meadow && L !== meadow) {
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      for (const [x, y] of meadow.pts) ctx.lineTo(x, y);
+      ctx.lineTo(w, 0);
+      ctx.closePath();
+      ctx.clip();
+    }
+    ctx.fillStyle = L === meadow ? pal.ridge[i] : mix(pal.ridge[i], pal.haze[i], 0.08);
+    const step = w / (L.pts.length - 1);
+    ctx.beginPath();
+    for (const [x, th] of L.trees) {
+      const k = Math.min(L.pts.length - 2, Math.floor(x / step));
+      const y = L.pts[k][1] + (L.pts[k + 1][1] - L.pts[k][1]) * (x / step - k) + 1;
+      const g = wx.storm * gustAt(now - (x / w) * 700); // the gust reaches the left first
+      const wave = Math.sin(now * 0.0031 + x * 0.021) * 0.6 + Math.sin(now * 0.0073 + x * 0.05) * 0.4;
+      const lean = th * (wx.wind * 0.12 + g * 0.55 + (0.02 + 0.08 * wx.wind + 0.18 * g) * wave);
+      ctx.moveTo(x - th * 0.32, y);
+      ctx.lineTo(x + lean, y - th * (1 - 0.15 * g));
+      ctx.lineTo(x + th * 0.32, y);
+    }
+    ctx.fill();
+    ctx.restore();
+  });
+}
+
 function paintRidges(st, pal, w, h) {
   const g = st.fg;
   g.clearRect(0, 0, w, h);
@@ -1705,19 +2004,6 @@ function paintRidges(st, pal, w, h) {
       g.lineTo(w, h);
       g.fill();
       g.fillStyle = pal.ridge[i];
-    }
-    if (L.trees) {
-      // Conifers standing on the hill line: narrow spires, a little taller than wide.
-      const step = w / (L.pts.length - 1);
-      g.beginPath();
-      for (const [x, th] of L.trees) {
-        const k = Math.min(L.pts.length - 2, Math.floor(x / step));
-        const y = L.pts[k][1] + (L.pts[k + 1][1] - L.pts[k][1]) * (x / step - k) + 1;
-        g.moveTo(x - th * 0.32, y);
-        g.lineTo(x, y - th);
-        g.lineTo(x + th * 0.32, y);
-      }
-      g.fill();
     }
     if (i === 0 && pal.caps) {
       // Snow high on the peaks all year, lower in winter: down from each point above the snow line, with a

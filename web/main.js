@@ -8,7 +8,7 @@ import { createApp } from './app.js';
 import { createField, truncate } from './visuals.js';
 import { createClock, daylight, elevation, fireAt, locate, moonPhase, smokeAt } from './daytime.js';
 import { CLEAR, PRESETS, SEASONS, approach, forSea, driftOf, fromConditions, gustAt, nextFlash, season } from './weather.js';
-import { MAIN, createEggTimer, fitsSea, inSeason, needsDay, needsNight, createEggs, pickEgg, secretWord } from './eggs.js';
+import { MAIN, createEggTimer, fitsSea, inSeason, needsDay, needsNight, needsStorm, createEggs, pickEgg, secretWord } from './eggs.js';
 import { glow } from './scenes.js';
 
 const Tone = window.Tone;
@@ -39,13 +39,13 @@ const wxTarget = () => {
   const s = wxChoice === 'live' ? (wxLive?.state ?? CLEAR) : PRESETS[wxChoice];
   return field.scene === 'ocean' ? forSea(s, seaNow()) : s;
 };
-// The weather menu offers only what can fall on the ocean's sea: no snow on a tropical sea, no rain on
-// a polar one (a picked one that no longer fits becomes the other).
+// The weather menu offers only what can fall on the ocean's sea: no snow or blizzard on a tropical sea,
+// no rain on a polar one (a picked one that no longer fits becomes the nearest that does).
 function fitWeather() {
-  const no = field.scene === 'ocean' ? { tropical: 'snow', polar: 'rain' }[seaNow()] : null;
-  for (const o of $('wx').options) o.disabled = o.value === no;
-  if (wxChoice === no) {
-    wxChoice = no === 'snow' ? 'rain' : 'snow';
+  const no = field.scene === 'ocean' ? { tropical: ['snow', 'blizzard'], polar: ['rain'] }[seaNow()] ?? [] : [];
+  for (const o of $('wx').options) o.disabled = no.includes(o.value);
+  if (no.includes(wxChoice)) {
+    wxChoice = { snow: 'rain', blizzard: 'thunder', rain: 'snow' }[wxChoice];
     $('wx').value = wxChoice;
     showTime();
   }
@@ -105,7 +105,7 @@ function showTime() {
   const day = daylight(elevation(hour, clock.sun()).e);
   engine?.setDaylight(day);
   document.body.classList.toggle('bright', DAYTIME_SCENES.has(field.scene) && day > 0.35);
-  engine?.setWeather(DAYTIME_SCENES.has(field.scene) ? { ...wx, gust: gustAt(performance.now()) } : CLEAR);
+  engine?.setWeather(DAYTIME_SCENES.has(field.scene) ? wx : CLEAR);
   engine?.setSea(seaNow());
   $('wxCredit').classList.toggle('hidden', !(wxChoice === 'live' && wxLive));
   $('wxOut').textContent = wxChoice === 'live' ? (wxLive ? wxLive.state.sky : 'clear') : '';
@@ -149,7 +149,7 @@ $('wx').addEventListener('change', (e) => {
 (function storm() {
   const f = nextFlash();
   setTimeout(() => {
-    if (wx.storm > 0.5 && DAYTIME_SCENES.has(field.scene) && !document.hidden) {
+    if (wx.storm > 0.5 && wx.sky !== 'blizzard' && DAYTIME_SCENES.has(field.scene) && !document.hidden) {
       flash = performance.now();
       flashDist = f.rumble;
       engine?.thunder(f.rumble, wx.storm);
@@ -170,6 +170,7 @@ $('todLive').addEventListener('click', () => {
   showTime();
 });
 setInterval(showTime, 250);
+setInterval(() => engine?.setGust(gustAt(performance.now())), 50); // storm gusts last under 2 s
 // The drawn weather eases toward the chosen one every frame, so waves and rain change smoothly:
 // live changes drift in over ~10 s, a pick over ~2 s.
 let wxAt = performance.now();
@@ -189,7 +190,7 @@ setInterval(() => {
   const now = performance.now();
   eggTimer.start(now);
   if (!eggTimer.due(now)) return;
-  const kind = pickEgg(field.scene, Math.random, (k) => (!needsNight(k, field.scene) || tod().day <= 0.25) && (!needsDay(k) || tod().day >= 0.3) && fitsSea(k, tod().sea) && inSeason(k, new Date())); // Santa in December (at night over land and sea); a shooting star, a lure, a lighthouse, nocturnal animals need night; day animals need day
+  const kind = pickEgg(field.scene, Math.random, (k) => (!needsNight(k, field.scene) || tod().day <= 0.25) && (!needsDay(k) || tod().day >= 0.3) && (!needsStorm(k) || wx.storm > 0.5) && fitsSea(k, tod().sea) && inSeason(k, new Date())); // a storm's egg in a storm; Santa in December (at night over land and sea); a shooting star, a lure, a lighthouse, nocturnal animals need night; day animals need day
   if (!kind || field.eggActive || !playEgg(kind, eggTimer.rare())) eggTimer.retry(now);
   else eggTimer.done(now);
 }, 1000);

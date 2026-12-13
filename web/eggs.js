@@ -4,7 +4,8 @@
 
 import { SURFACE, surfaceY } from './scenes.js';
 import { ICE_DRIFT, SEAS, drawSwimmer, mixHex } from './sea.js';
-import { DAY_ONLY, NIGHT_ONLY, WILD, drawWild, planWild } from './wildlife.js';
+import { DAY_ONLY, NIGHT_ONLY, WILD, drawGust, drawWild, planGust, planWild } from './wildlife.js';
+import { gustAt } from './weather.js';
 
 const TAU = Math.PI * 2;
 const seaWater = (tod, night) => (SEAS[tod?.sea] ?? SEAS.temperate)[night ? 'night' : 'water'];
@@ -44,7 +45,8 @@ export const POOL = {
   space: { ufo: 3, astronaut: 1, satellite: 1.5, flare: 0.8, padlock: 1, probe: 1, station: 1, blackhole: 0.5, morse: 0.8 },
   ocean: { whale: 2.5, bottle: 1, jelly: 1.2, fish: 1.2, angler: 0.8, chest: 0.8, turtle: 1, periscope: 0.6, lighthouse: 0.8, ship: 1.2, bear: 2 },
   // Landscape: the shooting star, then animals through the camp and larger game on the meadow (wildlife.js).
-  landscape: { star: 3, chipmunk: 1, squirrel: 1, rabbit: 1, raccoon: 1, skunk: 0.7, fox: 0.8, deer: 1.2, elk: 0.8, moose: 0.6, blackbear: 0.5 },
+  // gust: a small animal blown about by a storm's gusts, the likeliest animal while a storm blows (and only then).
+  landscape: { star: 3, chipmunk: 1, squirrel: 1, rabbit: 1, raccoon: 1, skunk: 0.7, fox: 0.8, deer: 1.2, elk: 0.8, moose: 0.6, blackbear: 0.5, gust: 2.5 },
   classic: { merkle: 1 },
 };
 // Santa's sleigh crosses the sky of every scene, in December only (inSeason).
@@ -56,6 +58,8 @@ export const NIGHT = new Set(['star', 'angler', 'lighthouse', ...NIGHT_ONLY]);
 export const needsDay = (kind) => DAY_ONLY.has(kind);
 // Night only: those everywhere, and Santa under a sky with a day (landscape, ocean); any time in space or classic.
 export const needsNight = (kind, scene) => NIGHT.has(kind) || (kind === 'santa' && (scene === 'landscape' || scene === 'ocean'));
+// Eggs that need a storm blowing (thunder or blizzard).
+export const needsStorm = (kind) => kind === 'gust';
 // Eggs that belong to one kind of sea: a polar bear only on polar ice, a turtle never there.
 export const fitsSea = (kind, sea) => (kind === 'bear' ? sea === 'polar' : kind !== 'turtle' || sea !== 'polar');
 // The anglerfish's depth band, as fractions of the height: the deep water above the sea floor.
@@ -2669,6 +2673,9 @@ export function createEggs({ glowSprite, sound = () => {}, random = Math.random 
       sound('santa', { part: 'bells', dur: 18, dir });
     } else if (WILD.has(kind)) {
       Object.assign(start, planWild(kind, r, w, h, rare));
+    } else if (kind === 'gust') {
+      Object.assign(start, planGust(r, w, h));
+      if (rare) start.mug = { x: -w * 0.08 };
     } else if (kind === 'ufo') {
       const dir = r() < 0.5 ? 1 : -1;
       // Now and then (S3) a lone saucer takes an ordinary name; red ones are never taken.
@@ -3477,6 +3484,7 @@ export function createEggs({ glowSprite, sound = () => {}, random = Math.random 
         done = p.done;
       } else if (egg.kind === 'merkle') done = drawMerkle(ctx, egg, t);
       else if (WILD.has(egg.kind)) done = drawWild(ctx, egg, t, now, w, h, tod, scene, glowSprite);
+      else if (egg.kind === 'gust') done = drawGust(ctx, egg, now, w, h, tod, scene, (tod?.wx?.storm ?? 0) * gustAt(now - 250), glowSprite);
       else if (OCEAN.has(egg.kind)) done = drawOcean(ctx, egg, t, now, w, h, sparks, tod);
       else done = drawSpace(ctx, egg, t, now, w, h, sparks, scene);
       ctx.restore();

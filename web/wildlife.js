@@ -624,3 +624,121 @@ export function drawAnimal(ctx, sp, pose, look) {
   ctx.restore();
   drawLegs(true);
 }
+
+// ---------------------------------------------------------------- the storm egg
+
+// A small animal caught in a storm's gusts (eggs.js 'gust'): each gust lifts it off its feet and tumbles it
+// downwind across the camp, legs going; in the lull it lands, rights itself and trudges back into the wind,
+// until the next gust bowls it over again. Leaves fly with it; in the rare one a camp mug clatters along too.
+// gust(now): the gust 0..1 (weather.js gustAt, times the storm).
+// Which animal it is waits for the first frame, which knows the time of day.
+export function planGust(r, w, h) {
+  const L = SPECIES.squirrel.size * ((1.9 * Math.min(w, h)) / 900);
+  return {
+    critter: null,
+    pick: r(),
+    L,
+    x: -L * 2,
+    air: 0,
+    vy: 0,
+    spin: 0,
+    calm: 0,
+    ph: 0,
+    at: null,
+    leaves: Array.from({ length: 9 }, () => ({ x: -r() * w * 0.35 - L, y: 0.3 + r() * 0.5, k: 0.7 + r() * 0.6, p: r() * TAU, c: ['#a8632a', '#c9902f', '#7d5a2a', '#9a3f22'][Math.floor(r() * 4)] })),
+    mug: null,
+  };
+}
+
+export function drawGust(ctx, e, now, w, h, tod, st, gust, glowSprite) {
+  const camp = st?.camp;
+  if (!camp) return true;
+  if (!e.critter) {
+    e.critter = (tod?.day ?? 1) < 0.3 ? 'raccoon' : e.pick < 0.5 ? 'squirrel' : 'chipmunk';
+    e.L = SPECIES[e.critter].size * camp.s * 1.6; // larger than true scale, or the joke is lost at 10 px
+    e.x = -e.L * 2;
+  }
+  const sp = SPECIES[e.critter];
+  const dt = Math.min(0.05, Math.max(0, (now - (e.at ?? now)) / 1000));
+  e.at = now;
+  // Once the storm has passed it is blown on out of the scene rather than left stranded.
+  const g = (tod?.wx?.storm ?? 0) > 0.5 ? gust : 0.7;
+  const L = e.L;
+  const ground = (x) => Math.min(h + L, Math.max(camp.y + 22 * camp.s, camp.edge(x) + 10 * camp.s));
+  // In the air while the gust is up: carried downwind, tumbling, held aloft by it.
+  if (g > 0.3) {
+    e.calm = 0;
+    e.x += dt * w * 0.5 * g;
+    e.vy += dt * (L * 9 * g - L * 5); // lift against gravity, in body lengths a second squared
+    e.spin += dt * 11 * g;
+    e.ph += dt * 24;
+  } else {
+    e.calm += dt;
+    e.vy -= dt * L * 14;
+    if (e.air <= 0) {
+      // Down: it rights itself, then, after a moment to gather its wits, sets off back into the wind.
+      e.spin += (Math.round(e.spin / TAU) * TAU - e.spin) * Math.min(1, dt * 10);
+      if (e.calm > 0.8) {
+        e.x -= dt * sp.vL * L * 0.35;
+        e.ph += dt * 10;
+      }
+    }
+  }
+  e.air = Math.max(0, Math.min(L * 3.2, e.air + e.vy * dt));
+  if (e.air <= 0) e.vy = Math.max(0, e.vy);
+  if (e.air >= L * 3.2) e.vy = Math.min(0, e.vy);
+  const day = tod?.day ?? 1;
+  const look = { night: 1 - day, warm: (1 - day) * (tod?.fire ?? 1 - day) * 0.18, haze: null, hazeK: 0, glowSprite };
+  // The leaves: carried a little faster than it, fluttering.
+  for (const f of e.leaves) {
+    f.x += dt * w * (0.02 + 0.6 * g) * f.k;
+    const y = ground(Math.max(0, Math.min(w, f.x))) - L * (0.2 + 2.4 * g * f.y) + Math.sin(now * 0.006 * f.k + f.p) * L * 0.4 * g;
+    ctx.save();
+    ctx.translate(f.x, y);
+    ctx.rotate(now * 0.01 * f.k + f.p);
+    ctx.fillStyle = mix(f.c, '#0c0b0a', look.night * 0.55);
+    ctx.beginPath();
+    ctx.ellipse(0, 0, L * 0.11, L * 0.05, 0, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+  }
+  if (e.mug) {
+    // The rare one: a tin mug rolling and bouncing ahead of it.
+    e.mug.x += dt * w * (0.01 + 0.45 * g);
+    const my = ground(Math.max(0, Math.min(w, e.mug.x))) - Math.abs(Math.sin(e.mug.x * 0.05)) * L * 0.3 * g - L * 0.12;
+    ctx.save();
+    ctx.translate(e.mug.x, my);
+    ctx.rotate(e.mug.x / (L * 0.12));
+    ctx.fillStyle = mix(mix('#3d6d8a', '#2a2f36', look.night * 0.6), '#ffffff', 0.05);
+    ctx.fillRect(-L * 0.12, -L * 0.12, L * 0.24, L * 0.24);
+    ctx.strokeStyle = mix('#d8dde0', '#3a3d40', look.night * 0.6);
+    ctx.lineWidth = Math.max(1, L * 0.03);
+    ctx.strokeRect(-L * 0.12, -L * 0.12, L * 0.24, L * 0.24);
+    ctx.beginPath();
+    ctx.arc(L * 0.16, 0, L * 0.06, -1.3, 1.3);
+    ctx.stroke();
+    ctx.restore();
+  }
+  const x = e.x;
+  const y = ground(Math.max(0, Math.min(w, x)));
+  const walking = e.air <= 0 && e.calm > 0.8;
+  const dir = walking ? -1 : 1; // blown along facing downwind; trudging back, into the wind
+  ctx.save();
+  // Its shadow, shrinking as it is lifted.
+  ctx.globalAlpha = 0.28 * (0.5 + 0.5 * day) * Math.max(0.2, 1 - e.air / (L * 3));
+  ctx.fillStyle = '#0b0d0a';
+  ctx.beginPath();
+  ctx.ellipse(x, y, L * 0.6, L * 0.07, 0, 0, TAU);
+  ctx.fill();
+  ctx.globalAlpha = 1;
+  // Tumbling about its middle; leaning hard into the wind as it trudges back.
+  const mid = sp.legH * L;
+  ctx.translate(x, y - e.air - mid);
+  ctx.rotate(walking ? -0.35 * dir : e.spin);
+  ctx.translate(0, mid);
+  ctx.scale(dir * L, L);
+  drawAnimal(ctx, sp, { ph: e.ph, moving: e.air > 0 || walking, head: 0, up: walking ? 0 : 1, t: now / 1000 }, look);
+  ctx.restore();
+  e.hit = [{ x0: x - L, x1: x + L, y0: y - e.air - L * 1.3, y1: y + 2 }];
+  return x > w + L * 3 && e.leaves.every((f) => f.x > w + L) && (!e.mug || e.mug.x > w + L);
+}

@@ -67,3 +67,21 @@ test('no snow falls on a tropical sea and no rain on a polar one', () => {
   assert.equal(forSea(PRESETS.rain, 'tropical'), PRESETS.rain);
   assert.equal(forSea(PRESETS.snow, 'temperate'), PRESETS.snow);
 });
+
+test('when the weather clears, rain and snow stop well before the clouds have gone', () => {
+  let s = { ...PRESETS.thunder };
+  for (let i = 0; i < 120; i++) s = approach(s, CLEAR, 1 - Math.exp(-(1 / 60) / 1.6)); // two seconds at 60 fps
+  assert.ok(s.rain < 0.05, `rain ${s.rain.toFixed(3)} after 2 s`);
+  assert.ok(s.cloud > 0.2, `cloud ${s.cloud.toFixed(2)} after 2 s: still clearing`);
+  let r = { ...CLEAR };
+  for (let i = 0; i < 120; i++) r = approach(r, PRESETS.rain, 1 - Math.exp(-(1 / 60) / 1.6));
+  assert.ok(r.rain > 0.4 && r.rain < 0.65, 'rain still comes on at the ordinary rate');
+});
+
+test('blizzard: a storm of snow, wind and gusts, with no rain', () => {
+  const b = PRESETS.blizzard;
+  assert.equal(b.sky, 'blizzard');
+  assert.equal(b.rain, 0);
+  assert.ok(b.snow >= 0.9 && b.storm === 1 && b.wind >= 0.85, 'heavy snow in a full storm wind');
+  assert.equal(forSea(b, 'tropical').snow, 0, 'on a tropical sea it falls as rain');
+});

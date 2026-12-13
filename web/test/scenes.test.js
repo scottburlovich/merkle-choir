@@ -187,19 +187,24 @@ test('lightning within 2 km strikes the ground with forks; farther flashes only 
   assert.ok(at(0.5).near > 0.9 && at(5.5).near < 0.1 && at(14).near < 0.1);
 });
 
-test('storm wind: a steady base speed with separate gusts that build, hold and die back', async () => {
+test('storm wind: a steady base speed with frequent, sharp, short gusts', async () => {
   const { rainSlant } = await import('../scenes.js');
   const { PRESETS, gustAt } = await import('../weather.js');
   const g = Array.from({ length: 6000 }, (_, i) => gustAt(i * 100)); // ten minutes
   const calm = g.filter((x) => x < 0.02).length / g.length;
   const strong = g.filter((x) => x > 0.5).length / g.length;
-  assert.ok(calm > 0.25 && calm < 0.7, `${Math.round(calm * 100)}% of the time at the base speed`);
-  assert.ok(strong > 0.15 && strong < 0.5, `${Math.round(strong * 100)}% of the time in a strong gust`);
-  let gusts = 0;
-  for (let i = 1; i < g.length; i++) gusts += g[i - 1] < 0.02 && g[i] >= 0.02;
-  assert.ok(gusts >= 30 && gusts <= 70, `${gusts} separate gusts in ten minutes`);
-  for (let i = 1; i < g.length; i++) assert.ok(Math.abs(g[i] - g[i - 1]) < 0.15, 'no gust snaps on or off');
+  assert.ok(calm > 0.5 && calm < 0.8, `${Math.round(calm * 100)}% of the time at the base speed`);
+  assert.ok(strong > 0.12 && strong < 0.35, `${Math.round(strong * 100)}% of the time in a strong gust`);
+  let gusts = 0, len = 0, longest = 0;
+  for (let i = 1; i < g.length; i++) {
+    gusts += g[i - 1] < 0.02 && g[i] >= 0.02;
+    len = g[i] >= 0.02 ? len + 0.1 : 0;
+    longest = Math.max(longest, len);
+  }
+  assert.ok(gusts >= 70 && gusts <= 120, `${gusts} separate gusts in ten minutes`);
+  assert.ok(longest < 3, `longest gust ${longest.toFixed(1)} s: short-lived`);
+  for (let i = 1; i < g.length; i++) assert.ok(Math.abs(g[i] - g[i - 1]) < 0.4, 'a gust builds over a few tenths of a second, never snaps on');
   const storm = g.map((_, i) => rainSlant(PRESETS.thunder, i * 100));
-  assert.ok(Math.min(...storm) > 0.7 && Math.max(...storm) > 1.4, 'storm rain: slanted at the base, near-sideways in gusts');
+  assert.ok(Math.min(...storm) > 0.7 && Math.max(...storm) > 1.6, 'storm rain: slanted at the base, near-sideways in gusts');
   assert.ok(rainSlant(PRESETS.rain, 0) < 0.4, 'ordinary rain falls near-straight');
 });
