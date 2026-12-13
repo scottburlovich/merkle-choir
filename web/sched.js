@@ -5,7 +5,7 @@ import { melodyNote } from './pitch.js';
 export const BPM = 84;
 export const SLOTS_PER_SEC = (BPM / 60) * 4; // 16th notes: 5.6 slots/s
 export const POOL_MAX = 24; // a safety cap only: late notes play several to a step, so it is not reached
-// Real CT logs publish in batches: a burst of up to 4 notes per tick, every 1-2.5 s. A burst is spread over
+// Real CT logs publish in batches: a burst of up to 12 notes per tick (one per 40 issuances), every 1-2.5 s. A burst is spread over
 // the beats until the next one. Once a note has waited LATE_MS it plays on the next step, rest or not, with
 // the other late ones beside it (extra), so none is skipped; FRESH_MS is a backstop for a stalled clock.
 export const FRESH_MS = 3000;

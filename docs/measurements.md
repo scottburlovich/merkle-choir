@@ -365,3 +365,27 @@ The probe hooks onto `window.__choir.engine`, which is exposed for these checks.
 Limitations:
 - The approximated K-weighting is not a certified LUFS meter.
 - Equal loudness is the reference starting point. Any deliberate lead/support balance is a choice still open to the owner.
+
+## After the MVP: the real volume in the music and the campfire (2026-12-13, live, Chrome at 1440×900)
+
+The owner asked for the real certificate volume to be heard (details and decisions: `docs/easter-eggs.md`, "The music carries the real volume" and "The campfire follows the certificate feed").
+
+**The live feed, as the page sees it** (2 default logs, 70 s): 140 ticks, of which 68 carried no issuances; the busiest tick carried 523. The logs publish in batches, which is why each tick's grains and the music's level are smoothed (2 s and about 25 s).
+
+| Measure | Before | After |
+|---|---|---|
+| Notes played per second | 3–4.5 (server cap of 4 per tick) | 5.6 (one note per 40 issuances, 1 to 12 per tick) |
+| Certificates heard as a grain | none | all: 234 grains/s over 123 s, when the counter read 336 certs/s at the end (a first 70 s run: 229/s) |
+| Music level over a steady 2 minutes | fixed scale, always intensity 0.69–0.78 | moved at most about 0.2 per 5 s (first try, without the 25 s average: 0 to 1 from one second to the next) |
+| Worst frame | 18 ms | 18 ms |
+
+The counter is a smoothed rate read once at the end, the grains an average over the whole run, so the two are not directly comparable; the gap was not investigated further.
+
+**Demo after the rebuild** (port 8081, 20 s): 153 grains/s against the demo counter's 157 certs/s, 4 notes/s, 37 names on screen. The demo feed is steady, so its level and campfire stay near the middle.
+
+**Campfire:** checked side by side on a test canvas (quiet, mid, busy) and in the scene at night; worst frame 18 ms. Ember counts are covered by a unit test.
+
+Limitations:
+- The grains' level and character were judged by the owner's ear on studio monitors, not measured.
+- Not checked in Safari.
+

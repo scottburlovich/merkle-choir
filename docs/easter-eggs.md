@@ -314,7 +314,7 @@ Built and reviewed with the owner in one session. Wildlife is still awaiting the
   - Safari not checked.
   - The demo build (port 8081) predates all of this.
 
-## Weather follow-ups and the storm egg (2026-12-13, awaiting owner review)
+## Weather follow-ups and the storm egg (2026-12-13, committed at the owner's request: ddfaa16)
 
 - **Smooth weather changes:**
   - The overcast's cloud texture was rebuilt about 5 times a second during a change, each rebuild stalling a frame. Its noise is now computed once (while the page is idle) and only the shading is redone, in fine steps.
@@ -338,9 +338,9 @@ Built and reviewed with the owner in one session. Wildlife is still awaiting the
   - Weight 2.5, so the shooting star stays the most common landscape egg.
 - **Tests:** 124 web tests pass: rain stopping before the clouds clear, the new gust shape, the blizzard state, and the storm egg (it crosses, is lifted, walks back between gusts, and is cleared once the storm passes).
 - **Not done:**
-  - The certificates-stop-on-weather-change report was not reproduced: 14 rapid weather changes, by day and night, kept notes flowing with no errors. Exact steps are needed from the owner.
+  - The certificates-stop-on-weather-change report was not reproduced (14 rapid weather changes, by day and night, kept notes flowing with no errors); the owner then withdrew it.
   - Nothing here has been heard by anyone; the storm egg makes no sound of its own.
-  - Not checked in Safari. The demo build (port 8081) not rebuilt.
+  - Not checked in Safari. (The demo build was rebuilt later, with 04826fd.)
 
 ## Owner decisions (2026-12-12)
 
@@ -366,7 +366,7 @@ Built and reviewed with the owner in one session. Wildlife is still awaiting the
 The owner asked for the real certificate volume to be heard, as the brief required. Before, about 4 of roughly 300 certificates a second were heard, and the rate's only effect sat on a fixed 20–800/s scale where the live band (250–360/s) always sounded the same. Three changes, all approved by the owner:
 
 - **One grain per certificate (A):** each 500 ms tick, the page plays one tiny, soft high tick (2.5–7 kHz, 4 ms) for every issuance the server counted, on the rain layer (so the mixer's rain control mutes it). The logs publish in batches (measured: about half the ticks empty, up to 523 in one), so each tick's grains spread over 2 s, overlapping the next ticks'; the total stays exact. One buffer and one source node per tick, not one per grain. Tested: the buffer's energy doubles with twice the certificates.
-- **The music follows the rate's own recent range (B):** density, the groove's level (sparse, mid, busy) and the texture now follow where a 25 s average of the rate sits in its last 5 minutes (10th to 90th percentile), 0 to 1. The span is at least 20% of the middle, so a steady feed's noise is not stretched. It holds at 0.5 for the first 30 s. Tested: a 250–360/s swing reaches below 0.15 and above 0.85; a steady feed stays near 0.5; steady batches move it less than 0.1 a second. The fixed scale (`intensityOf`) is removed.
+- **The music follows the rate's own recent range (B):** the groove's level (sparse, mid, busy), the texture and the chance of a second note now follow (every scene's composed melody, not density, decides which steps play: found while writing `docs/sound-design.md`) where a 25 s average of the rate sits in its last 5 minutes (10th to 90th percentile), 0 to 1. The span is at least 20% of the middle, so a steady feed's noise is not stretched. It holds at 0.5 for the first 30 s. Tested: a 250–360/s swing reaches below 0.15 and above 0.85; a steady feed stays near 0.5; steady batches move it less than 0.1 a second. The fixed scale (`intensityOf`) is removed.
 - **The server sends notes in proportion (C):** a tick sends one note per 40 issuances, from 1 to 12 (was a fixed 4), so about 8 notes a second at 300/s. Each CA keeps a random sample of up to 12, and the notes round-robin over the CAs, so the mix of CAs is kept. Each note's `more` counts that CA's issuances not sent. This reverses the plan's "deliberately not proportional" cap. Tested: 351 issuances send 9 notes over 5 CAs; a busy single-CA tick sends 12; a quiet tick 1.
 - **Measured live (2 logs, 2 minutes, landscape):** 234 grains a second (the counter read 336 certificates/s), 5.6 notes played a second (was 3–4.5), worst frame 18 ms, no errors. The level moved at most about 0.2 per 5 s; it sat at 0.73–1 because the feed rose during the run and the range was still young.
 - **Owner's listening check:** "Sounds right", grains at −16 dB on the rain layer.
