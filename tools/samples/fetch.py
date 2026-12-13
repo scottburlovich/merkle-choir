@@ -1,4 +1,5 @@
-"""Fetch the instrument samples in manifest.json from their pinned, CC0-licensed source commits,
+"""Fetch the samples in manifest.json from their pinned, CC0-licensed sources (git commits, or zip
+archives checked against a SHA-256),
 trim and encode them for the web, and write web/samples/index.js.
 
   docker compose run --rm samples
@@ -16,6 +17,8 @@ import subprocess
 import sys
 import urllib.parse
 import urllib.request
+import hashlib
+import zipfile
 
 import numpy as np
 
@@ -34,6 +37,28 @@ def name(m):
 
 
 def fetch(src, path, cache):
+    if 'file' in src:  # a file committed beside this tool (its source cannot be fetched again), pinned by its SHA-256
+        local = os.path.join(os.path.dirname(os.path.abspath(__file__)), src['file'])
+        if hashlib.sha256(open(local, 'rb').read()).hexdigest() != src['sha256']:
+            raise ValueError(f"{src['file']}: SHA-256 does not match the manifest")
+        return local
+    if 'url' in src:  # a file (or a zip archive of them) at a fixed URL, pinned by its SHA-256
+        arc = os.path.join(cache, src['sha256'] + os.path.splitext(src['url'])[1])
+        if not os.path.exists(arc):
+            req = urllib.request.Request(src['url'], headers={'User-Agent': 'Mozilla/5.0'})  # some hosts refuse urllib's default
+            with urllib.request.urlopen(req, timeout=120) as r:
+                data = r.read()
+            if hashlib.sha256(data).hexdigest() != src['sha256']:
+                raise ValueError(f"{src['url']}: SHA-256 does not match the manifest")
+            with open(arc + '.part', 'wb') as f:
+                f.write(data)
+            os.rename(arc + '.part', arc)
+        if not arc.endswith('.zip'):
+            return arc
+        dest = os.path.join(cache, src['sha256'], path)
+        if not os.path.exists(dest):
+            zipfile.ZipFile(arc).extract(path, os.path.join(cache, src['sha256']))
+        return dest
     dest = os.path.join(cache, src['commit'], path)
     if not os.path.exists(dest):
         os.makedirs(os.path.dirname(dest), exist_ok=True)
@@ -44,30 +69,30 @@ def fetch(src, path, cache):
     return dest
 
 
-def load(wav, seconds):
+def load(wav, seconds, start=0, trim=0.02):
     raw = subprocess.run(
         ['ffmpeg', '-v', 'error', '-i', wav, '-ac', '1', '-ar', str(SR), '-f', 'f32le', '-'],
         check=True, capture_output=True,
     ).stdout
-    x = np.frombuffer(raw, dtype=np.float32)
+    x = np.frombuffer(raw, dtype=np.float32)[int(start * SR):]  # start: seconds into the recording to take it from
     if x.size == 0 or not np.any(x):
         raise ValueError(f'{wav}: no audio')
     # Trim leading silence relative to the file's own peak (quiet recordings sit under a fixed dB floor).
-    start = int(np.argmax(np.abs(x) > np.max(np.abs(x)) * 0.02))
+    start = int(np.argmax(np.abs(x) > np.max(np.abs(x)) * trim))  # trim: per instrument, past a breathy or scratchy lead-in
     x = x[max(0, start - int(0.001 * SR)): start + int(seconds * SR)].copy()
     fade = min(int(0.25 * SR), len(x) // 4)
     x[len(x) - fade:] *= np.linspace(1, 0, fade, dtype=np.float32)
     return x
 
 
-def encode(x, out, loudness=False):
-    # Pitched notes: equal loudness over their first second (peak alone lets long-ringing
+def encode(x, out, loudness=False, window=1):
+    # Pitched notes: equal loudness over their first second (or `window` seconds) (peak alone lets long-ringing
     # instruments like vibraphone sound ~12 dB hotter than plucks), capped at -1 dBFS peak.
     # One-shot hits: peak-normalised, as their levels are set per hit in the kits.
     peak = float(np.max(np.abs(x))) or 1.0
     gain = 10 ** (-1 / 20) / peak
     if loudness:
-        rms = float(np.sqrt(np.mean(x[:SR] ** 2))) or 1.0
+        rms = float(np.sqrt(np.mean(x[: int(window * SR)] ** 2))) or 1.0  # window: longer for slow-swelling bowed notes
         gain = min(gain, 10 ** (-20 / 20) / rms)
     y = (x * gain).astype(np.float32)
     os.makedirs(os.path.dirname(out), exist_ok=True)
@@ -109,10 +134,11 @@ def main(manifest_path, out_dir):
         src = man['sources'][spec['src']]
         if 'hits' in spec:
             files = []
-            for i, path in enumerate(spec['hits']):
-                x = load(fetch(src, path, cache), spec['seconds'])
+            for i, h in enumerate(spec['hits']):
+                h = h if isinstance(h, dict) else {'path': h}  # a hit may take its own start and length in the file
+                x = load(fetch(src, h['path'], cache), h.get('seconds', spec.get('seconds')), h.get('start', spec.get('start', 0)), spec.get('trim', 0.02))
                 rel = f'{inst}/{i}.mp3'
-                encode(x, os.path.join(out_dir, rel))
+                encode(x, os.path.join(out_dir, rel), loudness=spec.get('loudness', False), window=spec.get('window', 1))  # loudness: takes played interchangeably
                 files.append(rel)
             index[inst] = {'hits': files}
             print(f'{inst:11} {len(files)} hits')
@@ -120,7 +146,7 @@ def main(manifest_path, out_dir):
         loaded = {}
         offsets = []
         for note, path in spec['notes'].items():
-            x = load(fetch(src, path, cache), spec['seconds'])
+            x = load(fetch(src, path, cache), spec['seconds'], trim=spec.get('trim', 0.02))
             loaded[note] = x
             hz = f0(x)
             if hz:
@@ -138,7 +164,7 @@ def main(manifest_path, out_dir):
         for note, x in loaded.items():
             real = name(midi(note) + shift)
             rel = f"{inst}/{real.replace('#', 's')}.mp3"
-            encode(x, os.path.join(out_dir, rel), loudness=True)
+            encode(x, os.path.join(out_dir, rel), loudness=True, window=spec.get('window', 1))
             notes[real] = rel
         index[inst] = {'notes': notes}
         detail = ', '.join(f'{o:+.1f}' for o in offsets)
@@ -147,7 +173,7 @@ def main(manifest_path, out_dir):
         total += sum(os.path.getsize(os.path.join(root, f)) for f in fs if f.endswith('.mp3'))
     with open(os.path.join(out_dir, 'index.js'), 'w') as f:
         f.write('// Generated by tools/samples/fetch.py from tools/samples/manifest.json. Do not edit.\n')
-        f.write('// Sources (CC0-1.0): ' + '; '.join(f"{s['repo']}@{s['commit'][:7]}" for s in man['sources'].values()) + '\n')
+        f.write('// Sources (see NOTICE for licences): ' + '; '.join(f"{s['repo']}@{s['commit'][:7]}" if 'repo' in s else s.get('url') or s['source'] for s in man['sources'].values()) + '\n')
         f.write('export const SAMPLES = ' + json.dumps(index, indent=1) + ';\n')
     print(f'total {total / 1e6:.2f} MB of MP3')
 

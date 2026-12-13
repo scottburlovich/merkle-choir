@@ -3,6 +3,7 @@ package stream
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"math/rand/v2"
 	"slices"
@@ -45,6 +46,7 @@ type Note struct {
 	CA   string `json:"ca"`
 	More int    `json:"more"` // other note-eligible issuances from this CA this tick
 	A    int64  `json:"a"`
+	I    *Info  `json:"i,omitempty"`
 }
 
 type Accent struct {
@@ -52,6 +54,32 @@ type Accent struct {
 	CA   string `json:"ca"`
 	Kind string `json:"kind"` // wildcard | sensitive
 	A    int64  `json:"a"`
+	I    *Info  `json:"i,omitempty"`
+}
+
+// Info is what the page's hover card shows about a certificate, from its log entry.
+type Info struct {
+	Issuer    string `json:"iss,omitempty"`
+	NotBefore int64  `json:"nb,omitempty"` // unix ms
+	NotAfter  int64  `json:"na,omitempty"`
+	SHA256    string `json:"fp,omitempty"` // hex, of the logged DER
+	Log       string `json:"log,omitempty"`
+	Precert   bool   `json:"pre,omitempty"`
+}
+
+// infoOf: nil when the source gave no certificate details (the synthetic fixture).
+func infoOf(c ingest.Cert) *Info {
+	if c.Issuer == "" && c.SHA256 == ([32]byte{}) {
+		return nil
+	}
+	i := &Info{Issuer: c.Issuer, Log: c.Source, Precert: c.Precert}
+	if !c.NotBefore.IsZero() {
+		i.NotBefore, i.NotAfter = c.NotBefore.UnixMilli(), c.NotAfter.UnixMilli()
+	}
+	if c.SHA256 != ([32]byte{}) {
+		i.SHA256 = hex.EncodeToString(c.SHA256[:])
+	}
+	return i
 }
 
 type Sus struct {
@@ -61,6 +89,7 @@ type Sus struct {
 	Score int      `json:"score"`
 	A     int64    `json:"a"`
 	Why   []string `json:"why"`
+	I     *Info    `json:"i,omitempty"`
 }
 
 type Overflow struct {
@@ -210,14 +239,14 @@ func (a *Aggregator) Add(c ingest.Cert, now time.Time) {
 		if is.Wildcard {
 			why = append(why, "wildcard certificate")
 		}
-		a.offerSus(pending[Sus]{Sus{D: d, U: u, CA: c.CA, Score: is.RepResult.Score, Why: why}, c.Timestamp})
+		a.offerSus(pending[Sus]{Sus{D: d, U: u, CA: c.CA, Score: is.RepResult.Score, Why: why, I: infoOf(c)}, c.Timestamp})
 	case is.Wildcard || is.Sensitive:
 		kind := "wildcard"
 		if !is.Wildcard {
 			kind = "sensitive"
 		}
 		a.accSeen++ // reservoir sample of capAccents
-		p := pending[Accent]{Accent{D: d, CA: c.CA, Kind: kind}, c.Timestamp}
+		p := pending[Accent]{Accent{D: d, CA: c.CA, Kind: kind, I: infoOf(c)}, c.Timestamp}
 		if len(a.accents) < capAccents {
 			a.accents = append(a.accents, p)
 		} else if j := a.rng.IntN(a.accSeen); j < capAccents {
@@ -231,7 +260,7 @@ func (a *Aggregator) Add(c ingest.Cert, now time.Time) {
 		}
 		s.seen++ // reservoir of one per CA
 		if a.rng.IntN(s.seen) == 0 {
-			s.note = pending[Note]{Note{D: d, U: u, CA: c.CA}, c.Timestamp}
+			s.note = pending[Note]{Note{D: d, U: u, CA: c.CA, I: infoOf(c)}, c.Timestamp}
 		}
 	}
 }

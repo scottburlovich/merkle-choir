@@ -1,13 +1,14 @@
 // Player page wiring: the WebSocket, Tone and the DOM around app.js (lifecycle), sched.js (scheduler)
 // and visuals.js (field). All server text goes in with textContent or canvas fillText, never as HTML.
 import { createEngine } from './audio.js';
+import { SEA_NAMES, seaFor } from './sea.js';
 import { createScheduler } from './sched.js';
-import { GROOVES, harmonyAt, intensityOf } from './beat.js';
+import { GROOVES, harmonyAt, intensityOf, stepsOf } from './beat.js';
 import { createApp } from './app.js';
 import { createField, truncate } from './visuals.js';
-import { createClock, daylight, elevation, locate, moonPhase } from './daytime.js';
-import { CLEAR, PRESETS, SEASONS, approach, driftOf, fromConditions, nextFlash, season } from './weather.js';
-import { MAIN, createEggTimer, createEggs, pickEgg, secretWord } from './eggs.js';
+import { createClock, daylight, elevation, fireAt, locate, moonPhase, smokeAt } from './daytime.js';
+import { CLEAR, PRESETS, SEASONS, approach, forSea, driftOf, fromConditions, gustAt, nextFlash, season } from './weather.js';
+import { MAIN, createEggTimer, fitsSea, inSeason, needsDay, needsNight, createEggs, pickEgg, secretWord } from './eggs.js';
 import { glow } from './scenes.js';
 
 const Tone = window.Tone;
@@ -15,9 +16,10 @@ const $ = (id) => document.getElementById(id);
 const RECENT_MAX = 5;
 
 // Notes follow the current scene's chords (called per slot, after the field exists).
-const sched = createScheduler({ harmony: (i) => harmonyAt(GROOVES[field.scene], i) });
+// The melody follows the scene's chords and its composed rhythm at the feed's activity level.
+const sched = createScheduler({ harmony: (i, level) => harmonyAt(GROOVES[field.scene], i, level) }); // level: how many notes wait
 // Page panels the moving names steer around, measured where they actually are.
-const PANELS = ['.wordmark', '.info', '.badges', '.scene-pick', '#daytime', '#weather', '.counters', '.mixer'].map((q) => document.querySelector(q));
+const PANELS = ['.wordmark', '.info', '.badges', '.scene-pick', '#daytime', '#weather', '#seaPick', '.counters', '.mixer'].map((q) => document.querySelector(q));
 const avoid = () =>
   PANELS.map((el) => el.getBoundingClientRect())
     .filter((r) => r.width && r.height)
@@ -32,13 +34,37 @@ let wxChoice = 'live';
 let wx = { ...CLEAR }; // what is drawn: drifts toward the target
 let seasonPick = null; // debug override (__choir.season)
 let flash = 0; // performance.now() of the last lightning flash
-const wxTarget = () => (wxChoice === 'live' ? (wxLive?.state ?? CLEAR) : PRESETS[wxChoice]);
+let flashDist = 5; // its thunder's delay in seconds (3 s a km): where the bolt lands and how bright
+const wxTarget = () => {
+  const s = wxChoice === 'live' ? (wxLive?.state ?? CLEAR) : PRESETS[wxChoice];
+  return field.scene === 'ocean' ? forSea(s, seaNow()) : s;
+};
+// The weather menu offers only what can fall on the ocean's sea: no snow on a tropical sea, no rain on
+// a polar one (a picked one that no longer fits becomes the other).
+function fitWeather() {
+  const no = field.scene === 'ocean' ? { tropical: 'snow', polar: 'rain' }[seaNow()] : null;
+  for (const o of $('wx').options) o.disabled = o.value === no;
+  if (wxChoice === no) {
+    wxChoice = no === 'snow' ? 'rain' : 'snow';
+    $('wx').value = wxChoice;
+    showTime();
+  }
+}
 const seasonNow = () => seasonPick ?? season(new Date(), where.lat);
+// The sea's character (ocean scene): by latitude, or picked; the pick is remembered on this browser.
+let seaChoice = 'auto';
+try {
+  seaChoice = SEA_NAMES.includes(localStorage.getItem('sea')) ? localStorage.getItem('sea') : 'auto';
+} catch {
+  // storage blocked: auto
+}
+const seaNow = () => (seaChoice === 'auto' ? seaFor(where.lat) : seaChoice);
 const tod = () => {
   const hour = clock.hour();
-  const el = elevation(hour, clock.sun());
+  const sun = clock.sun();
+  const el = elevation(hour, sun);
   const se = seasonNow();
-  return { ...el, day: daylight(el.e), hour, moon: moonPhase(new Date()), south: where.lat < 0, wx, season: se, drift: driftOf(se, wxChoice === 'live' ? wxLive?.temp : null, wx), flash };
+  return { ...el, day: daylight(el.e), fire: fireAt(hour, sun), smoke: smokeAt(hour, sun), hour, moon: moonPhase(new Date()), south: where.lat < 0, wx, sea: seaNow(), season: se, drift: driftOf(se, wxChoice === 'live' ? wxLive?.temp : null, wx), flash, flashDist };
 };
 const eggs = createEggs({ glowSprite: glow, sound: (kind, detail) => engine?.playEgg(kind, detail) });
 const field = createField({ canvas: $('field'), list: $('log'), why: $('why'), avoid, tod, eggs });
@@ -59,6 +85,8 @@ const setScene = (name) => {
   if (engine) engine.setKit(chosen);
   $('daytime').classList.toggle('hidden', !DAYTIME_SCENES.has(chosen));
   $('weather').classList.toggle('hidden', !DAYTIME_SCENES.has(chosen));
+  $('seaPick').classList.toggle('hidden', chosen !== 'ocean');
+  fitWeather();
   return chosen;
 };
 
@@ -77,8 +105,8 @@ function showTime() {
   const day = daylight(elevation(hour, clock.sun()).e);
   engine?.setDaylight(day);
   document.body.classList.toggle('bright', DAYTIME_SCENES.has(field.scene) && day > 0.35);
-  wx = approach(wx, wxTarget(), wxChoice === 'live' ? 0.03 : 0.15); // live changes drift in over ~10 s; a pick in ~2 s
-  engine?.setWeather(DAYTIME_SCENES.has(field.scene) ? wx : CLEAR);
+  engine?.setWeather(DAYTIME_SCENES.has(field.scene) ? { ...wx, gust: gustAt(performance.now()) } : CLEAR);
+  engine?.setSea(seaNow());
   $('wxCredit').classList.toggle('hidden', !(wxChoice === 'live' && wxLive));
   $('wxOut').textContent = wxChoice === 'live' ? (wxLive ? wxLive.state.sky : 'clear') : '';
 }
@@ -100,6 +128,19 @@ async function fetchWeather() {
 }
 const wxTimer = setInterval(fetchWeather, 15 * 60 * 1000);
 fetchWeather();
+$('sea').value = seaChoice;
+$('seaOut').textContent = seaChoice === 'auto' ? seaNow() : '';
+$('sea').addEventListener('change', (e) => {
+  seaChoice = e.target.value;
+  $('seaOut').textContent = seaChoice === 'auto' ? seaNow() : '';
+  fitWeather();
+  engine?.setSea(seaNow());
+  try {
+    localStorage.setItem('sea', seaChoice);
+  } catch {
+    // not remembered; still switched
+  }
+});
 $('wx').addEventListener('change', (e) => {
   wxChoice = e.target.value;
   showTime();
@@ -110,6 +151,7 @@ $('wx').addEventListener('change', (e) => {
   setTimeout(() => {
     if (wx.storm > 0.5 && DAYTIME_SCENES.has(field.scene) && !document.hidden) {
       flash = performance.now();
+      flashDist = f.rumble;
       engine?.thunder(f.rumble, wx.storm);
     }
     storm();
@@ -128,6 +170,15 @@ $('todLive').addEventListener('click', () => {
   showTime();
 });
 setInterval(showTime, 250);
+// The drawn weather eases toward the chosen one every frame, so waves and rain change smoothly:
+// live changes drift in over ~10 s, a pick over ~2 s.
+let wxAt = performance.now();
+(function easeWeather(now) {
+  const dt = Math.min(0.1, (now - wxAt) / 1000);
+  wxAt = now;
+  wx = approach(wx, wxTarget(), 1 - Math.exp(-dt / (wxChoice === 'live' ? 8 : 1.6)));
+  requestAnimationFrame(easeWeather);
+})(wxAt);
 
 // Easter eggs (docs/easter-eggs.md): rare, only while the music plays and the page is in view. A
 // shooting star waits for the night.
@@ -138,10 +189,29 @@ setInterval(() => {
   const now = performance.now();
   eggTimer.start(now);
   if (!eggTimer.due(now)) return;
-  const kind = pickEgg(field.scene, Math.random, (k) => k !== 'star' || tod().day <= 0.25); // a shooting star needs night
+  const kind = pickEgg(field.scene, Math.random, (k) => (!needsNight(k, field.scene) || tod().day <= 0.25) && (!needsDay(k) || tod().day >= 0.3) && fitsSea(k, tod().sea) && inSeason(k, new Date())); // Santa in December (at night over land and sea); a shooting star, a lure, a lighthouse, nocturnal animals need night; day animals need day
   if (!kind || field.eggActive || !playEgg(kind, eggTimer.rare())) eggTimer.retry(now);
   else eggTimer.done(now);
 }, 1000);
+
+// Display mode: for leaving it running on a screen. Full screen hides everything but the scene; Esc leaves.
+// Hiding works even where full screen is refused (some embedded browsers).
+const leaveDisplay = () => {
+  document.body.classList.remove('display');
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+};
+$('display').addEventListener('click', () => {
+  document.body.classList.add('display');
+  document.documentElement.requestFullscreen?.().catch(() => {});
+});
+document.addEventListener('keydown', (e) => e.key === 'Escape' && leaveDisplay());
+document.addEventListener('fullscreenchange', () => !document.fullscreenElement && leaveDisplay());
+let stillTimer;
+document.addEventListener('pointermove', () => {
+  document.body.classList.remove('still');
+  clearTimeout(stillTimer);
+  stillTimer = setTimeout(() => document.body.classList.add('still'), 2000);
+});
 
 // Secret words (X1): typing a scene's word goes there and plays its egg.
 let typed = '';
@@ -200,22 +270,27 @@ function createAudio() {
   Tone.setContext(new Tone.Context({ latencyHint: 'playback' }));
   engine = createEngine(Tone);
   engine.setKit(field.scene);
-  let index = 0;
+  let tick = 0; // 48 per bar: a 16th every 3, a triplet 8th every 4, so scenes switch grid on the bar
   new Tone.Loop((time) => {
+    const per = 48 / stepsOf(GROOVES[field.scene]);
+    if (tick++ % per !== 0) return;
     lateness = Math.max(lateness * 0.98, Tone.getContext().currentTime - time);
     engine.setRainRate(available ? issuanceRate : 0);
     engine.setActivity(available ? intensityOf(issuanceRate) : 0, issuanceRate > 0 ? lastPerSec / issuanceRate : 1);
     const now = performance.now();
-    const i = index++;
+    const i = (tick - 1) / per;
     engine.beat(i, time);
-    for (const r of [sched.slot(i, now), sched.extra(i, now)]) {
+    // The slot's note, then any others with it: a dyad, or every note that is late (so none is skipped).
+    const plays = [sched.slot(i, now)];
+    for (let r; (r = sched.extra(i, now)); ) plays.push(r);
+    for (const r of plays) {
       if (!r) continue;
-      // Played, not sequenced: up to 12 ms behind the grid and +-12% in touch.
-      if (r.type === 'note') engine.playNote(r.item.ca, r.midi, r.velocity * (0.88 + 0.24 * Math.random()), time + Math.random() * 0.012);
+      // On the grid (quantized), with +-12% in touch so repeated notes don't sound machine-stamped.
+      if (r.type === 'note') engine.playNote(r.item.ca, r.midi, r.velocity * (0.88 + 0.24 * Math.random()), time);
       else engine.playAccent(r.item.accent, time, r.midi);
       drawAt(r.item, r.type, time);
     }
-  }, '16n').start(0);
+  }, '48n').start(0);
   loops++;
   return engine;
 }
@@ -354,7 +429,7 @@ window.__choir = {
   get where() { return where; },
   get weather() { return { choice: wxChoice, live: wxLive, drawn: wx, season: seasonNow() }; },
   season(name) { seasonPick = SEASONS.includes(name) ? name : null; },
-  flash() { flash = performance.now(); engine?.thunder(4, 1); },
+  flash(delay = 4) { flash = performance.now(); flashDist = delay; engine?.thunder(delay, 1); },
   egg: (kind, rare) => playEgg(kind, rare), // show an egg now, for review (G5)
   get sockets() { return app.sockets(); },
   get loops() { return loops; },

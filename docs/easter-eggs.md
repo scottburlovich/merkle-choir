@@ -272,6 +272,48 @@ Approved by the owner on 2026-12-12.
   - The egg sounds were not heard by anyone (checked by code path only).
   - Safari not checked.
 
+## Since batch 4 space: Santa, playback, display mode, landscape (2026-12-12)
+
+Built and reviewed with the owner in one session. Wildlife is still awaiting the owner's approval; everything else here the owner has seen and accepted.
+
+- **Santa (December only):** a sleigh with nine reindeer: four pairs, and the lead alone in front with a glowing red nose. Space helmets in space only. Night only over landscape and ocean; any time in space and classic.
+- **Cert playback follows the real stream:**
+  - Measured on 2 live CT logs: about 250–360 certificates a second, published in bursts every 1–2.5 s. The server sends at most 4 notes per 500 ms tick, one per CA, so about 3–4.5 notes/s arrive. They arrive 1.7–6.1 s after being logged (median 3.5 s).
+  - Before: each scene's fixed tempo held notes back, and some scenes dropped many. Share of sent notes played: space 18%, ocean 41%, classic 66%, landscape 81%.
+  - Now: a note waiting longer than 0.9 s plays on the next step, together with any others waiting, so bursts come out as chords (up to 5 at once). Measured share played: about 100% in every scene.
+  - Open question for the owner: the server cap means about 4 of roughly 300 certificates a second are heard. Sending more needs a server change and a denser way to show them.
+- **What the colours mean:** the info panel lists each issuer's colour, what italic names mean (wildcards; government, military, bank and insurance domains), and what red means.
+- **Hover cards for every name:** issuer, valid from and expiry (UTC), the first 16 bytes of the SHA-256 fingerprint (marked when it is a precertificate), and the log. Red names keep the heuristic note ("looks suspicious").
+- **Display mode:** a button hides everything but the scene and its names, and asks for full screen. Esc leaves. The cursor hides after 2 s still. Where full screen is refused (some embedded browsers), it still hides the controls.
+- **Landscape:**
+  - Mountains: overlapping peaks of varied heights, curved and roughened flanks, blunted summits. Snow is moonlit, not glowing, at night.
+  - The view is seen from a camp on a knoll: a ridge tent, a stone fire pit and a log in front.
+  - The fire builds up over the 8 minutes before sunset and dies down over the 8 minutes before sunrise, using the real sun times. By day the pit stays, cold. It smoulders for 45 minutes after sunrise.
+  - The sun is pale gold, not white. Golden-hour light warms the scene while the sun is low. Soft sun rays fan out behind the sun and the ridges, faint by day and strongest at golden hour.
+  - The camp is a level terrace low in the view. Beyond its back edge lies an open meadow, with the forest edge behind it.
+- **Landscape wildlife (awaiting owner approval):**
+  - Through the camp, between the fire and the log, each animal at the hours it is really out:
+    - by day: chipmunks and squirrels;
+    - by night, with firelight in their eyes: raccoons, skunks and foxes;
+    - at any hour: rabbits.
+  - On the meadow, by day: deer (rarely with a fawn), elk led by an antlered bull, moose, and black bears (rarely a mother with a cub). They graze when they stop, and are seen across the whole meadow beyond the camp.
+  - All of them share one four-legged body. Each species is its proportions, colours, ears, tail and markings. Legs step with the distance walked, so feet do not slide.
+  - The shooting star stays the most common landscape egg (weight 3; animals 0.5–1.2).
+  - Limitations:
+    - The animals make no sound.
+    - The tent's peak stands against the meadow, so an animal can pass behind it.
+- **Tests:** 114 web tests pass, adding: the stroll timing, the day and night rules, the plans, every species drawn walking, standing, by day and by night, the fire and smoke timing, and the soft rays. Go tests pass, including the issuer name and the cert details sent with each note.
+- **Seen in Chrome at 1440×900:**
+  - every species, enlarged on a separate canvas, by day and by night;
+  - foxes in the camp at night, squirrels by day, an elk herd and a moose crossing the meadow;
+  - the fire at four times around sunset and sunrise, and the smoke at 2, 30 and 50 minutes after sunrise.
+- **Measured:** 60 fps with Santa in all 4 scenes, and with the first version of the rays. No page errors.
+- **Not done:**
+  - Not re-measured after the rays were softened or with the animals.
+  - Not heard by anyone.
+  - Safari not checked.
+  - The demo build (port 8081) predates all of this.
+
 ## Owner decisions (2026-12-12)
 
 1. **Eggs:** all of them. S1–S11, O1–O10, L1–L13, C1–C5 and X1–X6. C5 needs the small server change noted above.

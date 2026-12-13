@@ -12,10 +12,18 @@ export const PRESETS = Object.freeze({
   rain: { sky: 'rain', cloud: 1, rain: 0.65, snow: 0, fog: 0.15, storm: 0, wind: 0.45 },
   snow: { sky: 'snow', cloud: 0.9, rain: 0, snow: 0.6, fog: 0.1, storm: 0, wind: 0.25 },
   fog: { sky: 'fog', cloud: 0.6, rain: 0, snow: 0, fog: 0.85, storm: 0, wind: 0.05 },
-  thunder: { sky: 'thunder', cloud: 1, rain: 0.85, snow: 0, fog: 0.1, storm: 1, wind: 0.7 },
+  thunder: { sky: 'thunder', cloud: 1, rain: 0.85, snow: 0, fog: 0.1, storm: 1, wind: 0.85 },
 });
 
 const clamp = (v) => Math.max(0, Math.min(1, v));
+
+// The weather as it falls on a given sea: no snow on a tropical sea (it comes down as rain), and on a
+// polar sea what falls is snow.
+export function forSea(s, sea) {
+  if (sea === 'tropical' && s.snow) return { ...s, rain: Math.max(s.rain, s.snow), snow: 0 };
+  if (sea === 'polar' && s.rain) return { ...s, snow: Math.max(s.snow, s.rain), rain: 0 };
+  return s;
+}
 
 // Server conditions ({code: WMO, cloud %, rain mm, snow cm, wind m/s, temp °C}) to a scene state.
 export function fromConditions({ code, cloud = 0, rain = 0, snow = 0, wind = 0 }) {
@@ -62,8 +70,31 @@ export function driftOf(seasonName, temp, wx) {
   return 'seed';
 }
 
-// Seconds to the next lightning flash in a storm (one every 8-30 s), and the thunder's delay after
-// it (the storm is 1-6 km off: about 3 s a kilometre).
+// A gust at time t (ms, performance.now()): 0 at the steady base wind, up to 1 at a gust's height.
+// Gusts come one at a time, every 9 s or so: each builds over about a second, holds for 2-5 s and dies
+// away over a few seconds. Worked out from the time alone, so the picture and the sound share them.
+const slotHash = (n, k) => { const x = Math.sin(n * 127.1 + k * 311.7) * 43758.5453; return x - Math.floor(x); };
+export function gustAt(t) {
+  const SLOT = 9000;
+  const n = Math.floor(t / SLOT);
+  let g = 0;
+  for (const m of [n - 1, n]) {
+    if (slotHash(m, 1) < 0.2) continue; // now and then a lull with no gust
+    const start = m * SLOT + slotHash(m, 2) * 3000;
+    const hold = 2000 + slotHash(m, 3) * 3000;
+    const peak = 0.55 + 0.45 * slotHash(m, 4);
+    const u = t - start;
+    const rise = Math.min(1, Math.max(0, u / 1200));
+    const fall = Math.min(1, Math.max(0, 1 - (u - 1200 - hold) / 2800));
+    const k = Math.min(rise, fall);
+    g = Math.max(g, peak * k * k * (3 - 2 * k));
+  }
+  return g;
+}
+
+// Seconds to the next lightning flash in a storm (one every 8-30 s), and the thunder's delay after it:
+// sound travels about 3 s a kilometre, and the strike is from 100 m to 5 km off, most a few km away
+// with now and then one right on top of the camp. The scene places the bolt by the same delay.
 export function nextFlash(random = Math.random) {
-  return { wait: 8 + random() * 22, rumble: 3 + random() * 15 };
+  return { wait: 8 + random() * 22, rumble: 0.3 + random() ** 1.4 * 14.7 };
 }

@@ -7,6 +7,7 @@ export const SPARK_MAX = 120;
 export const SPARK_MS = 8000;
 export const MAX_LEN = 64;
 const FLASH_MS = 700;
+const POP_MS = 600; // a played name swells, glows and rings as its note sounds
 const ROW_PX = 16;
 const SAMPLES = 8; // points along each path checked for collisions
 const TRIES = 40;
@@ -38,11 +39,11 @@ export function createSparks() {
     clear() {
       list = [];
     },
-    // The newest suspicious spark under (x, y), using the box recorded at its last draw.
+    // The newest spark under (x, y), using the box recorded at its last draw.
     hit(x, y) {
       for (let i = list.length - 1; i >= 0; i--) {
         const s = list[i];
-        if (s.kind === 'sus' && s.box && x >= s.box.x && x <= s.box.x + s.box.w && y >= s.box.y && y <= s.box.y + s.box.h) return s;
+        if (s.box && x >= s.box.x && x <= s.box.x + s.box.w && y >= s.box.y && y <= s.box.y + s.box.h) return s;
       }
       return null;
     },
@@ -50,6 +51,21 @@ export function createSparks() {
 }
 
 const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+const CA_KEYS = ['letsencrypt', 'google', 'digicert', 'sectigo'];
+const CA_NAMES = { letsencrypt: "Let's Encrypt", google: 'Google Trust Services', digicert: 'DigiCert', sectigo: 'Sectigo' };
+const day = (ms) => new Date(ms).toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
+
+// [label, value] rows for a hover card, from what the log entry gave (the demo's synthetic names have
+// only an issuer bucket).
+export function certFacts(item) {
+  const i = item.i ?? {};
+  const rows = [['issuer', i.iss || CA_NAMES[item.ca] || 'another authority']];
+  if (i.nb) rows.push(['valid from', day(i.nb)], ['expires', day(i.na)]);
+  if (i.fp) rows.push([i.pre ? 'sha-256 (precert)' : 'sha-256', i.fp.slice(0, 32).match(/../g).join(':') + '…']);
+  if (i.log) rows.push(['log', i.log]);
+  return rows;
+}
 
 // Canvas field (or, with prefers-reduced-motion, a static list that fades in and out).
 export function createField({ canvas, list, why, avoid = () => [], tod = null, eggs = null }) {
@@ -122,6 +138,16 @@ export function createField({ canvas, list, why, avoid = () => [], tod = null, e
       if (q.rot) ctx.rotate(q.rot);
       if (sc !== 1) ctx.scale(sc, sc);
       const tx = scene.markW;
+      const pop = s.kind !== 'sus' && age < POP_MS ? (1 - age / POP_MS) ** 2 : 0;
+      if (pop) {
+        ctx.scale(1 + 0.3 * pop, 1 + 0.3 * pop);
+        ctx.globalAlpha = 0.7 * pop;
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(6, 7, 6 + 26 * (1 - pop), 0, Math.PI * 2);
+        ctx.stroke();
+      }
       if (s.kind === 'sus' && age < FLASH_MS) {
         const r = 30 + 110 * (age / FLASH_MS);
         const g = ctx.createRadialGradient(tx + 40, 7, 0, tx + 40, 7, r);
@@ -138,6 +164,11 @@ export function createField({ canvas, list, why, avoid = () => [], tod = null, e
       ctx.lineWidth = 4;
       ctx.font = s.kind === 'sus' ? `600 14px ${font}` : `${s.kind === 'accent' ? 'italic ' : ''}13px ${font}`;
       ctx.strokeText(text, tx, 0); // outline in the scene's dark keeps neighbours legible
+      if (pop) {
+        ctx.globalAlpha = Math.max(alpha, pop);
+        ctx.shadowColor = color;
+        ctx.shadowBlur = 14 * pop;
+      }
       if (s.kind === 'sus') {
         ctx.shadowColor = red;
         ctx.shadowBlur = 6 + 16 * Math.max(0, 1 - age / FLASH_MS);
@@ -211,15 +242,19 @@ export function createField({ canvas, list, why, avoid = () => [], tod = null, e
     while (list.children.length > 14) list.lastChild.remove();
   }
 
-  // The "why" panel for a suspicious spark: textContent only, the U-label isolated in <bdi>.
+  // The hover card for a spark: its certificate's issuer, validity, fingerprint and log; for a suspicious
+  // one, why first. textContent only, the U-label isolated in <bdi>.
   function showWhy(s, x, y) {
     if (!s) {
       why.classList.add('hidden');
       return;
     }
     why.replaceChildren();
+    const sus = s.kind === 'sus';
+    why.classList.toggle('plain', !sus);
     const head = document.createElement('strong');
-    head.textContent = 'looks suspicious';
+    head.textContent = sus ? 'looks suspicious' : s.kind === 'accent' ? s.item.accent : 'issued';
+    head.className = sus ? '' : `ca-${CA_KEYS.includes(s.item.ca) ? s.item.ca : 'other'}`;
     const name = document.createElement('bdi');
     name.textContent = truncate(s.item.u || s.item.d);
     const ul = document.createElement('ul');
@@ -228,9 +263,20 @@ export function createField({ canvas, list, why, avoid = () => [], tod = null, e
       li.textContent = r;
       ul.append(li);
     }
-    const note = document.createElement('small');
-    note.textContent = `${s.item.u ? `${truncate(s.item.d)} · ` : ''}Heuristic match on the name alone, not a confirmed phishing site.`;
-    why.append(head, ' · ', name, ul, note);
+    const dl = document.createElement('dl');
+    for (const [k, v] of certFacts(s.item)) {
+      const dt = document.createElement('dt');
+      const dd = document.createElement('dd');
+      dt.textContent = k;
+      dd.textContent = v;
+      dl.append(dt, dd);
+    }
+    why.append(head, ' · ', name, ul, dl);
+    if (sus) {
+      const note = document.createElement('small');
+      note.textContent = `${s.item.u ? `${truncate(s.item.d)} · ` : ''}Heuristic match on the name alone, not a confirmed phishing site.`;
+      why.append(note);
+    }
     why.style.left = `${Math.min(x + 12, w - 380)}px`;
     why.style.top = `${Math.min(y + 18, h - 160)}px`;
     why.classList.remove('hidden');
@@ -242,6 +288,11 @@ export function createField({ canvas, list, why, avoid = () => [], tod = null, e
     canvas.addEventListener('mousemove', (e) => showWhy(sparks.hit(e.offsetX, e.offsetY), e.offsetX, e.offsetY));
     canvas.addEventListener('mouseleave', () => showWhy(null));
   }
+  // A passing ship can be clicked to sound its horn.
+  canvas.addEventListener('click', (e) => eggs?.click(e.offsetX, e.offsetY, performance.now()));
+  canvas.addEventListener('mousemove', (e) => {
+    canvas.style.cursor = eggs?.over(e.offsetX, e.offsetY) ? 'pointer' : '';
+  });
 
   return {
     reduced,
@@ -284,7 +335,7 @@ export function createField({ canvas, list, why, avoid = () => [], tod = null, e
     // or too few names for a Merkle tree).
     egg(kind, rare = false) {
       if (reduced || !state || !eggs) return false;
-      const ok = eggs.play(kind, performance.now(), w, h, { sparks: sparks.all(), rare });
+      const ok = eggs.play(kind, performance.now(), w, h, { sparks: sparks.all(), rare, scene: scene.label });
       kick();
       return ok;
     },

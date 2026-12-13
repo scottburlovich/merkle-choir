@@ -9,6 +9,31 @@
    "repo": "sgossner/VSCO-2-CE",
    "commit": "440300901dfe9275fd84e0b7763af1f8443ae62e",
    "license": "CC0-1.0"
+  },
+  "fws": {
+   "url": "https://opengameart.org/sites/default/files/bear.zip",
+   "sha256": "7fbcc09b292019926e00a460831267fc55ae658e3265bb3c1d4e806920699723",
+   "license": "CC0-1.0",
+   "about": "Bear growls recorded by the U.S. Fish & Wildlife Service, packaged on OpenGameArt (https://opengameart.org/content/bear-growls)"
+  },
+  "bsb-ho": {
+   "url": "https://bigsoundbank.com/UPLOAD/ogg/2077.ogg",
+   "sha256": "a45cd8782c454c12351e1bae7d76455bf4ba4e2df6872997ae9ad569a5688884",
+   "license": "CC0-1.0",
+   "about": "Santa Claus, Oh Oh Oh #4, Joseph Sardin, BigSoundBank (https://bigsoundbank.com/santa-claus-oh-oh-oh-4-s2077.html)"
+  },
+  "bsb-bells": {
+   "url": "https://bigsoundbank.com/UPLOAD/ogg/1124.ogg",
+   "sha256": "9b38029ba64364372fb1c5f8b31f2a7446b1cf1baf4d98865a196538d6154a11",
+   "license": "CC0-1.0",
+   "about": "Bells of Santa Claus #2, Joseph Sardin, BigSoundBank (https://bigsoundbank.com/bells-of-santa-claus-2-s1124.html)"
+  },
+  "rfuse-thunder": {
+   "file": "local/close-thunder-crack.webm",
+   "sha256": "d886518a4fd51bdfc0c52b83c5f59ca2bd9f807a61fd5ebd1cbc0d813cbd8e72",
+   "source": "https://www.youtube.com/watch?v=Xnx666zM_kc",
+   "license": "Royalty-free (channel terms)",
+   "about": "\"Close Thunder Crack Sound Effect\", RoyaltyFreeUseSoundEffects (YouTube, uploaded 2026-06-24). The channel's description: \"All sound effects on this channel are made to be used in both commercial and non-commercial works, including videos, films, games, apps ... Use them freely in your creative projects without worrying about royalties.\" Recorder not named. Audio track as served by YouTube (Opus), kept here because it cannot be fetched again by checksum."
   }
  },
  "instruments": {
@@ -202,7 +227,9 @@
     "G4": "Strings/Violin Section/susVib/VlnEns_susVib_G4_v1.wav",
     "B4": "Strings/Violin Section/susVib/VlnEns_susVib_B4_v1.wav",
     "D5": "Strings/Violin Section/susVib/VlnEns_susVib_D5_v1.wav"
-   }
+   },
+   "trim": 0.3,
+   "window": 2
   },
   "cellos": {
    "src": "vsco",
@@ -221,41 +248,42 @@
     "B3": "Strings/Cello Section/susvib/susvib_B3_v1_1.wav",
     "D4": "Strings/Cello Section/susvib/susvib_D4_v1_1.wav",
     "F4": "Strings/Cello Section/susvib/susvib_F4_v1_1.wav"
-   }
+   },
+   "trim": 0.3,
+   "window": 2
   },
   "fiddle": {
    "src": "vsco",
-   "seconds": 3,
+   "seconds": 1.2,
    "notes": {
-    "G3": "Strings/Solo Violin/Arco Vib/LLVln_ArcoVib_G3_p.wav",
-    "A3": "Strings/Solo Violin/Arco Vib/LLVln_ArcoVib_A3_p.wav",
-    "C4": "Strings/Solo Violin/Arco Vib/LLVln_ArcoVib_C4_p.wav",
-    "E4": "Strings/Solo Violin/Arco Vib/LLVln_ArcoVib_E4_p.wav",
-    "G4": "Strings/Solo Violin/Arco Vib/LLVln_ArcoVib_G4_p.wav",
-    "A4": "Strings/Solo Violin/Arco Vib/LLVln_ArcoVib_A4_p.wav",
-    "C5": "Strings/Solo Violin/Arco Vib/LLVln_ArcoVib_C5_p.wav",
-    "E5": "Strings/Solo Violin/Arco Vib/LLVln_ArcoVib_E5_p.wav",
-    "G5": "Strings/Solo Violin/Arco Vib/LLVln_ArcoVib_G5_p.wav",
-    "A5": "Strings/Solo Violin/Arco Vib/LLVln_ArcoVib_A5_p.wav",
-    "C6": "Strings/Solo Violin/Arco Vib/LLVln_ArcoVib_C6_p.wav",
-    "E6": "Strings/Solo Violin/Arco Vib/LLVln_ArcoVib_E6_p.wav"
-   }
+    "G3": "Strings/Solo Violin/spic/LLVln_spic_G3_v2_rr1.wav",
+    "A3": "Strings/Solo Violin/spic/LLVln_spic_A3_v2_rr1.wav",
+    "C4": "Strings/Solo Violin/spic/LLVln_spic_C4_v2_rr1.wav",
+    "E4": "Strings/Solo Violin/spic/LLVln_spic_E4_v2_rr1.wav",
+    "G4": "Strings/Solo Violin/spic/LLVln_spic_G4_v2_rr1.wav",
+    "A4": "Strings/Solo Violin/spic/LLVln_spic_A4_v2_rr1.wav",
+    "C5": "Strings/Solo Violin/spic/LLVln_spic_C5_v2_rr1.wav",
+    "E5": "Strings/Solo Violin/spic/LLVln_spic_E5_v2_rr1.wav",
+    "G5": "Strings/Solo Violin/spic/LLVln_spic_G5_v2_rr1.wav",
+    "A5": "Strings/Solo Violin/spic/LLVln_spic_A5_v2_rr1.wav",
+    "C6": "Strings/Solo Violin/spic/LLVln_spic_C6_v2_rr1.wav"
+   },
+   "trim": 0.12
   },
   "flute": {
    "src": "vsco",
-   "seconds": 3,
+   "seconds": 1.2,
    "notes": {
-    "C3": "Woodwinds/Flute/susvib/LDFlute_susvib_C3_v1_1.wav",
-    "E3": "Woodwinds/Flute/susvib/LDFlute_susvib_E3_v1_1.wav",
-    "A3": "Woodwinds/Flute/susvib/LDFlute_susvib_A3_v1_1.wav",
-    "C4": "Woodwinds/Flute/susvib/LDFlute_susvib_C4_v1_1.wav",
-    "E4": "Woodwinds/Flute/susvib/LDFlute_susvib_E4_v1_1.wav",
-    "A4": "Woodwinds/Flute/susvib/LDFlute_susvib_A4_v1_1.wav",
-    "C5": "Woodwinds/Flute/susvib/LDFlute_susvib_C5_v1_1.wav",
-    "E5": "Woodwinds/Flute/susvib/LDFlute_susvib_E5_v1_1.wav",
-    "A5": "Woodwinds/Flute/susvib/LDFlute_susvib_A5_v1_1.wav",
-    "C6": "Woodwinds/Flute/susvib/LDFlute_susvib_C6_v1_1.wav"
-   }
+    "A3": "Woodwinds/Flute/stac/LDFlute_stac_A3_v2_rr1.wav",
+    "C4": "Woodwinds/Flute/stac/LDFlute_stac_C4_v2_rr1.wav",
+    "E4": "Woodwinds/Flute/stac/LDFlute_stac_E4_v2_rr1.wav",
+    "A4": "Woodwinds/Flute/stac/LDFlute_stac_A4_v2_rr1.wav",
+    "C5": "Woodwinds/Flute/stac/LDFlute_stac_C5_v2_rr1.wav",
+    "E5": "Woodwinds/Flute/stac/LDFlute_stac_E5_v2_rr1.wav",
+    "A5": "Woodwinds/Flute/stac/LDFlute_stac_A5_v2_rr1.wav",
+    "C6": "Woodwinds/Flute/stac/LDFlute_stac_C6_v2_rr1.wav"
+   },
+   "trim": 0.12
   },
   "upright": {
    "src": "vsco",
@@ -369,6 +397,75 @@
    "hits": [
     "Membranophones/Other Membranophones/Ocean Drum/OceanDrum_Sus_1_Mid.wav"
    ]
+  },
+  "bear": {
+   "src": "fws",
+   "seconds": 1.4,
+   "hits": [
+    "flac/bear_01.flac",
+    "flac/bear_02.flac"
+   ]
+  },
+  "sleighbells": {
+   "src": "bsb-bells",
+   "start": 36.5,
+   "seconds": 19,
+   "hits": [
+    "1124.ogg"
+   ]
+  },
+  "hohoho": {
+   "src": "bsb-ho",
+   "seconds": 3,
+   "hits": [
+    "2077.ogg"
+   ]
+  },
+  "thundercrack": {
+   "src": "rfuse-thunder",
+   "hits": [
+    {
+     "path": "local/close-thunder-crack.webm",
+     "start": 0.35,
+     "seconds": 7.6
+    },
+    {
+     "path": "local/close-thunder-crack.webm",
+     "start": 25.25,
+     "seconds": 7.2
+    },
+    {
+     "path": "local/close-thunder-crack.webm",
+     "start": 32.85,
+     "seconds": 7.8
+    },
+    {
+     "path": "local/close-thunder-crack.webm",
+     "start": 50.05,
+     "seconds": 8.7
+    },
+    {
+     "path": "local/close-thunder-crack.webm",
+     "start": 62.15,
+     "seconds": 11.2
+    },
+    {
+     "path": "local/close-thunder-crack.webm",
+     "start": 73.95,
+     "seconds": 7.4
+    },
+    {
+     "path": "local/close-thunder-crack.webm",
+     "start": 82.85,
+     "seconds": 7.5
+    },
+    {
+     "path": "local/close-thunder-crack.webm",
+     "start": 90.2,
+     "seconds": 10.5
+    }
+   ],
+   "loudness": true
   }
  }
 }

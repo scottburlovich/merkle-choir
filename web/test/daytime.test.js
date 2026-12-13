@@ -150,3 +150,30 @@ test('moon phase matches known new and full moons', () => {
   const p = moonPhase(new Date());
   assert.ok(p >= 0 && p < 1);
 });
+
+test('the campfire builds up before sunset and dies down before sunrise, over FIRE_MIN minutes', async () => {
+  const { fireAt, FIRE_MIN } = await import('../daytime.js');
+  const sun = { rise: 7, set: 17 };
+  const m = FIRE_MIN / 60;
+  assert.equal(fireAt(12, sun), 0, 'out at noon');
+  assert.equal(fireAt(17 - m - 0.01, sun), 0, 'not yet lit just before the build-up');
+  assert.ok(Math.abs(fireAt(17 - m / 2, sun) - 0.5) < 1e-9, 'half built midway');
+  assert.equal(fireAt(17, sun), 1, 'full at sunset');
+  assert.equal(fireAt(23, sun), 1, 'full all night');
+  assert.equal(fireAt(2, sun), 1, 'and past midnight');
+  assert.ok(Math.abs(fireAt(7 - m / 2, sun) - 0.5) < 1e-9, 'half down midway to sunrise');
+  assert.equal(fireAt(7, sun), 0, 'out as the sun rises');
+  assert.equal(fireAt(12, { rise: 0, set: 0, polar: 'night' }), 1, 'polar night: burning');
+  assert.equal(fireAt(0, { rise: 0, set: 24, polar: 'day' }), 0, 'midnight sun: out');
+});
+
+test('the dead fire smokes after sunrise, thinning away over SMOKE_MIN minutes', async () => {
+  const { smokeAt, SMOKE_MIN } = await import('../daytime.js');
+  const sun = { rise: 7, set: 17 };
+  const m = SMOKE_MIN / 60;
+  assert.equal(smokeAt(7, sun), 1, 'thickest as it goes out');
+  assert.ok(Math.abs(smokeAt(7 + m / 2, sun) - 0.5) < 1e-9, 'half way through');
+  assert.equal(smokeAt(7 + m, sun), 0, 'gone after SMOKE_MIN');
+  assert.equal(smokeAt(6.9, sun), 0, 'none while it still burns');
+  assert.equal(smokeAt(20, sun), 0, 'none in the evening');
+});

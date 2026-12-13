@@ -60,6 +60,26 @@ export function skyArc(u, w, horizon, height) {
   return { x: w * (0.08 + 0.84 * u), y: horizon - Math.sin(Math.PI * u) * height };
 }
 
+// The campfire's size 0..1 at `hour`: out by day; built up over the FIRE_MIN minutes before sunset, so it is
+// burning fully as the sun goes down; full all night; dying down over the FIRE_MIN before sunrise, out as it rises.
+export const FIRE_MIN = 8;
+export function fireAt(hour, { rise, set, polar }) {
+  if (polar) return polar === 'night' ? 1 : 0;
+  const ramp = FIRE_MIN / 60;
+  const ahead = (t) => (((t - hour) % 24) + 24) % 24; // hours until t
+  if (ahead(set) <= ramp) return 1 - ahead(set) / ramp;
+  if (ahead(rise) <= ramp) return ahead(rise) / ramp;
+  return ahead(rise) < ahead(set) ? 1 : 0; // sunrise comes first: it is night
+}
+
+// Smoke from the dead fire 0..1: thickest as it goes out at sunrise, thinning away over SMOKE_MIN.
+export const SMOKE_MIN = 45;
+export function smokeAt(hour, { rise, polar }) {
+  if (polar) return 0;
+  const since = (((hour - rise) % 24) + 24) % 24; // hours since sunrise
+  return Math.max(0, 1 - since / (SMOKE_MIN / 60));
+}
+
 // Daylight 0..1: dark until the sun is well below the horizon, full once it is a little above it.
 export const daylight = (e) => Math.min(1, Math.max(0, (e + 0.18) / 0.4));
 

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CLEAR, PRESETS, approach, driftOf, fromConditions, nextFlash, season } from '../weather.js';
+import { CLEAR, PRESETS, approach, forSea, driftOf, fromConditions, nextFlash, season } from '../weather.js';
 
 test('WMO codes map to scene weather', () => {
   assert.equal(fromConditions({ code: 0, cloud: 5 }).sky, 'clear');
@@ -50,9 +50,20 @@ test('what drifts by day depends on season and cold', () => {
   assert.equal(driftOf('summer', 20, PRESETS.snow), 'snow');
 });
 
-test('lightning comes every 8-30 s, thunder 3-18 s after', () => {
+test('lightning comes every 8-30 s, thunder 0.3-15 s after (100 m to 5 km); a good share close', () => {
   for (const r of [0, 0.5, 0.999]) {
     const f = nextFlash(() => r);
-    assert.ok(f.wait >= 8 && f.wait <= 30 && f.rumble >= 3 && f.rumble <= 18);
+    assert.ok(f.wait >= 8 && f.wait <= 30 && f.rumble >= 0.3 && f.rumble <= 15);
   }
+  let near = 0;
+  for (let i = 0; i < 1000; i++) near += nextFlash(() => (i + 0.5) / 1000).rumble < 3;
+  assert.ok(near > 150 && near < 400, `${near} of 1000 within a kilometre`);
+});
+
+test('no snow falls on a tropical sea and no rain on a polar one', () => {
+  assert.deepEqual(forSea(PRESETS.snow, 'tropical'), { ...PRESETS.snow, rain: 0.6, snow: 0 });
+  assert.deepEqual(forSea(PRESETS.rain, 'polar'), { ...PRESETS.rain, rain: 0, snow: 0.65 });
+  assert.equal(forSea(PRESETS.thunder, 'polar').rain, 0, 'a polar storm is a blizzard');
+  assert.equal(forSea(PRESETS.rain, 'tropical'), PRESETS.rain);
+  assert.equal(forSea(PRESETS.snow, 'temperate'), PRESETS.snow);
 });

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  createScheduler, density, expired, POOL_MAX, FRESH_MS, MAX_EVENT_AGE_MS, SOUR_EVERY_MS, ACCENT_COOLDOWN,
+  createScheduler, backlogLevel, density, expired, LATE_MS, POOL_MAX, FRESH_MS, MAX_EVENT_AGE_MS, SOUR_EVERY_MS, ACCENT_COOLDOWN,
   DENSITY_MIN, DENSITY_MAX, placement,
 } from '../sched.js';
 
@@ -239,4 +239,46 @@ test('notes favour the beat, and every second bar ends with a breath', () => {
   }
   for (let i = 28; i < 32; i++) assert.ok(placement(i) <= 0.15 && placement(i + 32) <= 0.15);
   for (let i = 12; i < 16; i++) assert.ok(placement(i) > 0.15, 'odd bars run on');
+});
+
+test('with a composed melody rhythm, notes land only on its hits, waiting until the next one', () => {
+  const rhythm = 'X...x...........'; // hits on steps 0 and 4
+  const harmony = (i) => ({ chord: [50, 54, 57], phase: 0, beat: i % 4 === 0, hit: { X: 1, x: 0.72 }[rhythm[i % 16]] ?? 0 });
+  const sc = createScheduler({ random: always, harmony });
+  sc.ingest(ev({ notes: [note(), note(), note()] }), 0);
+  const played = [];
+  for (let i = 0; i < 16; i++) if (sc.slot(i, 1)) played.push(i);
+  assert.deepEqual(played, [0, 4], 'the third note waits for the next bar (and then goes stale)');
+  assert.equal(sc.extra(4, 1), null, 'second notes only on a leaned-on hit');
+});
+
+test('a burst picks a busier melody pattern while it waits, and a late note plays on a rest', () => {
+  const pats = ['X...............', 'X.......x.......', 'X...x...x...x...'];
+  const levels = [];
+  const harmony = (i, level = 0) => (levels.push(level), { chord: [50, 54, 57], phase: 0, beat: i % 4 === 0, hit: { X: 1, x: 0.72 }[pats[level][i % 16]] ?? 0 });
+  const sc = createScheduler({ random: always, harmony });
+  sc.ingest(ev({ notes: [note(), note(), note(), note()] }), 0);
+  const played = [];
+  for (let i = 0; i < 16; i++) if (sc.slot(i, 1)) played.push(i);
+  // 4 waiting at step 0 (busy pattern), 3 then 2 waiting (mid: its x at 8); 1 left (sparse: nothing more this bar).
+  assert.deepEqual(played, [0, 8], 'the sparse pattern alone would play only step 0');
+  assert.equal(backlogLevel(1), 0);
+  assert.equal(backlogLevel(4), 2);
+  assert.ok(sc.slot(1, LATE_MS - 1) === null, 'a rest, not yet late');
+  assert.equal(sc.slot(1, LATE_MS)?.type, 'note', 'late: it plays on the next step, rest or not');
+  assert.equal(sc.slot(2, LATE_MS)?.type, 'note', 'and the last one on the step after');
+  assert.equal(sc.size, 0, 'the whole burst played, none dropped');
+});
+
+test('late notes all play together on the next step: nothing the server sent is skipped', () => {
+  const harmony = (i) => ({ chord: [50, 54, 57], phase: 0, beat: i % 4 === 0, hit: 0 }); // all rests
+  const sc = createScheduler({ random: always, harmony });
+  sc.ingest(ev({ notes: [note(), note(), note(), note()] }), 0);
+  sc.ingest(ev({ notes: [note(), note(), note(), note()] }), 500);
+  assert.equal(sc.slot(1, 100), null, 'a rest, nothing late yet');
+  const t = 500 + LATE_MS;
+  const plays = [sc.slot(2, t)];
+  for (let r; (r = sc.extra(2, t)); ) plays.push(r);
+  assert.equal(plays.filter(Boolean).length, 8, 'both bursts, at once');
+  assert.equal(sc.size, 0);
 });

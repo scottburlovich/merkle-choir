@@ -34,6 +34,16 @@
     <button id="todPlay" aria-pressed="false">play day</button>
     <button id="todLive" aria-pressed="true">live</button>
   </div>
+  <div class="daytime weather sea hidden" id="seaPick" role="group" aria-label="sea">
+    <label for="sea">sea</label>
+    <select id="sea">
+      <option value="auto">auto</option>
+      <option value="tropical">tropical</option>
+      <option value="temperate">temperate</option>
+      <option value="polar">polar</option>
+    </select>
+    <output id="seaOut" for="sea"></output>
+  </div>
   <div class="daytime weather hidden" id="weather" role="group" aria-label="weather">
     <label for="wx">weather</label>
     <select id="wx">
@@ -57,7 +67,16 @@
   <div class="why hidden" id="why" role="tooltip"></div>
 
   <details class="info">
-    <summary>about the red</summary>
+    <summary>what the colours mean</summary>
+    <p>Each name is a new certificate, played as a note. Its colour is the authority that issued it:</p>
+    <ul class="key">
+      <li class="ca-letsencrypt">Let's Encrypt</li>
+      <li class="ca-google">Google Trust Services</li>
+      <li class="ca-digicert">DigiCert</li>
+      <li class="ca-sectigo">Sectigo</li>
+      <li class="ca-other">any other</li>
+    </ul>
+    <p><em>Italic</em> names are accents: wildcard certificates, or government, military, bank and insurance domains.</p>
     <p>Red marks names that <strong>look suspicious</strong>: heuristic matches, not confirmed phishing.
       Only the name is examined; nothing is fetched or resolved.</p>
     <p>Recently:</p>
@@ -76,6 +95,7 @@
     <label for="m-sus">suspicious</label><input id="m-sus" data-layer="sus" type="range" min="-40" max="6" value="0"><button data-solo="sus" aria-pressed="false" aria-label="solo suspicious">solo</button>
     <label for="m-drone">drone</label><input id="m-drone" data-layer="drone" type="range" min="-40" max="6" value="0"><button data-mute="drone" aria-pressed="false" aria-label="mute drone">mute</button>
     <label for="m-beat">beat</label><input id="m-beat" data-layer="beat" type="range" min="-40" max="6" value="0"><button data-mute="beat" aria-pressed="false" aria-label="mute beat">mute</button>
+    <button id="display" title="Full screen with only the scene and its names; Esc to leave">display</button>
     <button id="pause" aria-pressed="false" disabled>pause</button><button id="retry" class="hidden">retry now</button><a href="events.html">event log</a>
   </section>
 

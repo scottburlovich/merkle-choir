@@ -26,6 +26,12 @@ type Cert struct {
 	IDExact   bool      // false: issuer key unknown, DN fallback used
 	CA        string
 	DNSNames  []string
+	// For the page's hover card: the issuer's name, validity, and SHA-256 of the logged DER (for a
+	// precert, of the precert, which differs from the final certificate's).
+	Issuer    string
+	NotBefore time.Time
+	NotAfter  time.Time
+	SHA256    [32]byte
 }
 
 // Source produces Certs until ctx is cancelled. Every send must be cancellation-aware.
@@ -213,12 +219,25 @@ func buildCert(der []byte, precert bool, issuerKey *[32]byte, ts time.Time, cas 
 	if err != nil {
 		return Cert{}, err
 	}
-	out := Cert{Precert: precert, Timestamp: ts, CA: cas.Key(c.Issuer.Organization), DNSNames: c.DNSNames}
+	out := Cert{Precert: precert, Timestamp: ts, CA: cas.Key(c.Issuer.Organization), DNSNames: c.DNSNames,
+		Issuer: issuerName(c.Issuer.Organization, c.Issuer.CommonName), NotBefore: c.NotBefore, NotAfter: c.NotAfter, SHA256: sha256.Sum256(der)}
 	if len(out.DNSNames) == 0 && c.Subject.CommonName != "" {
 		out.DNSNames = []string{c.Subject.CommonName}
 	}
 	out.ID, out.IDExact = issuanceID(issuerKey, c.RawIssuer, c.SerialNumber.Bytes())
 	return out, nil
+}
+
+// issuerName joins the issuing organisation and its intermediate's name: "Let's Encrypt R11".
+func issuerName(orgs []string, cn string) string {
+	org := ""
+	if len(orgs) > 0 {
+		org = orgs[0]
+	}
+	if org == "" || strings.Contains(cn, org) {
+		return cn
+	}
+	return strings.TrimSpace(org + " " + cn)
 }
 
 // issuanceID is SHA-256(issuerKeyHash || serial)[:16]; a precert and its final certificate

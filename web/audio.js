@@ -3,7 +3,7 @@
 // accents, and a rhythm section (drums, bass, a chord part) playing that scene's groove from beat.js. Kits are
 // built the first time they are chosen and crossfade on a switch. Everything is built after the first
 // user gesture. Tone is the UMD global from vendor/Tone.js, passed in so this module never touches window.
-import { CHORDS, GROOVES, createBeat, harmonyAt } from './beat.js';
+import { CHORDS, GROOVES, createBeat, harmonyAt, stepsOf } from './beat.js';
 import { SAMPLES } from './samples/index.js';
 
 export const LAYERS = ['voices', 'rain', 'accents', 'sus', 'drone', 'beat'];
@@ -14,6 +14,7 @@ const KIT_FADE = 1.5;
 // to the same level (see docs/measurements.md). Re-measure after changing a voice's sample or effects.
 // Reverb decay per scene (s): a dry campfire, a medium room, a deep sea, open space.
 const ROOM = { landscape: 2, classic: 3.5, ocean: 4.5, space: 9 };
+const SEA_FADE = 3.5; // seconds for the ocean's music to take on a new sea, as long as the picture's fade
 // String section level per scene (dB): forward in space, a bed in classic and ocean, light at the campfire.
 const PAD_DB = { space: -6, classic: -10, ocean: -10, landscape: -14 };
 
@@ -54,20 +55,42 @@ export function createEngine(Tone) {
   // chord is playing (its relative minor, or the chord itself if already minor), and swells in through
   // a dark filter. The full swell at most every 4 s; between swells, a soft dark fifth.
   const susFilter = new Tone.Filter({ frequency: 2200, type: 'lowpass', rolloff: -24 }).connect(channels.sus);
-  const susLow = sampled(Tone, 'cellos', susFilter, { volume: -1, attack: 0.5, release: 2, pan: -0.15 });
-  const susHigh = sampled(Tone, 'violins', susFilter, { volume: -5, attack: 0.6, release: 2, pan: 0.15 });
+  const susLow = sampled(Tone, 'cellos', susFilter, { volume: 1, attack: 0.5, release: 2, pan: -0.15 });
+  const susHigh = sampled(Tone, 'violins', susFilter, { volume: -3, attack: 0.6, release: 2, pan: 0.15 });
 
   // --- strings: a real section under every scene, holding each bar's chord (cellos low, violins on
   // top), so the harmony is played rather than droned. Level set per scene.
   const padLevel = new Tone.Volume(-10).connect(channels.drone);
   const padFilter = new Tone.Filter(2500, 'lowpass').connect(padLevel);
-  const padLow = sampled(Tone, 'cellos', padFilter, { attack: 0.9, release: 1.8, pan: -0.25 });
-  const padHigh = sampled(Tone, 'violins', padFilter, { attack: 1.2, release: 1.8, pan: 0.25 });
+  const padLow = sampled(Tone, 'cellos', padFilter, { volume: 2, attack: 0.9, release: 1.8, pan: -0.25 });
+  const padHigh = sampled(Tone, 'violins', padFilter, { volume: 2, attack: 1.2, release: 1.8, pan: 0.25 });
   // --- easter eggs (G7): short, quiet, in the key of the chord playing; on the accents layer so the
   // mixer mutes them with the accents.
   const eggChimes = sampled(Tone, 'handchimes', new Tone.Filter(5000, 'lowpass').connect(channels.accents), { volume: -22, release: 2 });
   const eggVibes = sampled(Tone, 'vibes', new Tone.PingPongDelay({ delayTime: '8n', feedback: 0.35, wet: 0.4 }).connect(channels.accents), { volume: -20, release: 1.5 });
-  const eggCello = sampled(Tone, 'cellos', new Tone.Filter(700, 'lowpass').connect(channels.accents), { volume: -14, attack: 1.2, release: 3 });
+  // A ship's horn: a brassy FM saw with a quick swell, rich enough in overtones to carry on small speakers.
+  const horn = new Tone.PolySynth({ voice: Tone.FMSynth, maxPolyphony: 4, options: { harmonicity: 1, modulationIndex: 2.5, oscillator: { type: 'sawtooth' }, modulation: { type: 'sine' }, envelope: { attack: 0.12, decay: 0.2, sustain: 0.9, release: 0.6 }, modulationEnvelope: { attack: 0.2, sustain: 1, release: 0.6 } } })
+    .chain(new Tone.Filter(1600, 'lowpass'), new Tone.Reverb({ decay: 3, wet: 0.3 }), channels.accents);
+  horn.volume.value = 0;
+  const eggCello = sampled(Tone, 'cellos', new Tone.Filter(700, 'lowpass').connect(channels.accents), { volume: -12, attack: 1.2, release: 3 });
+  // A polar bear's roar: a recorded bear growl (two takes, alternating).
+  const roar = hit(Tone, 'bear', channels.accents, { volume: -5 });
+  // Santa: recorded sleigh bells (19 s of steady shaking, played straight through), panned across
+  // with the sleigh and faded in and out with it, and his "Ho ho ho".
+  const sleighPan = new Tone.Panner(0).connect(channels.accents);
+  const sleighGain = new Tone.Gain(0).connect(sleighPan);
+  const sleighBells = new Tone.Player(BASE + SAMPLES.sleighbells.hits[0]).connect(sleighGain);
+  sleighBells.volume.value = -4;
+  const ringBells = (t0, seconds) => {
+    if (!sleighBells.loaded) return;
+    sleighGain.gain.cancelScheduledValues(t0);
+    sleighGain.gain.setValueAtTime(0, t0);
+    sleighGain.gain.linearRampToValueAtTime(1, t0 + 0.8);
+    sleighGain.gain.setValueAtTime(1, t0 + seconds - 2);
+    sleighGain.gain.linearRampToValueAtTime(0, t0 + seconds);
+    sleighBells.start(t0).stop(t0 + seconds + 0.1);
+  };
+  const hoHoHo = hit(Tone, 'hohoho', channels.accents, { volume: -6 });
   // A pure sine beep, for the satellite's ping and the pulsar's Morse.
   const eggBeep = new Tone.Synth({ oscillator: { type: 'sine' }, envelope: { attack: 0.004, decay: 0.05, sustain: 0.8, release: 0.03 } }).connect(channels.accents);
   eggBeep.volume.value = -30;
@@ -84,16 +107,46 @@ export function createEngine(Tone) {
   const windFilter = new Tone.Filter(500, 'bandpass');
   const windLfo = new Tone.LFO(0.07, 250, 900).connect(windFilter.frequency);
   const windNoise = new Tone.Noise('pink').chain(windFilter, windLevel);
-  const thunderEnv = new Tone.AmplitudeEnvelope({ attack: 0.15, decay: 5, sustain: 0, release: 1 });
-  const thunderLevel = new Tone.Volume(-14).connect(channels.rain);
-  const thunderNoise = new Tone.Noise('brown').chain(new Tone.Filter(160, 'lowpass'), thunderEnv, thunderLevel);
+  // Thunder voices, one per strike, made on demand (a voice cannot be started earlier than its last start,
+  // so overlapping strikes each need their own), for strikes too far off to be heard as a crack:
+  //  - the boom and roll: low noise (darker the further off) that swells and surges for several seconds.
+  // Pink noise, not brown: brown keeps nearly all its energy under 100 Hz, which small speakers cannot play.
+  const thunderVoices = [];
+  // A strike close by (within about 2 km) is a recorded crack and roll (8 takes, samples/thundercrack),
+  // duller and quieter the further off: high frequencies die out over distance.
+  const strikeTone = new Tone.Filter({ frequency: 16000, type: 'lowpass' });
+  // The takes are matched in loudness (-20 dB over their first second). Measured: at -4 dB a strike came
+  // out only 2 dB over a storm's peaks.
+  const strikeLevel = new Tone.Volume(23).connect(channels.rain);
+  const strikes = new Tone.Sampler({ urls: Object.fromEntries(SAMPLES.thundercrack.hits.map((f, i) => [60 + i, f])), baseUrl: BASE, release: 0.5 }).chain(strikeTone, strikeLevel);
+  let lastStrike = -1;
+  const thunderVoice = () => {
+    const env = new Tone.AmplitudeEnvelope({ attack: 0.1, decay: 6, sustain: 0, release: 1.5 });
+    const level = new Tone.Volume(-Infinity).connect(channels.rain);
+    const tone = new Tone.Filter({ frequency: 500, type: 'lowpass', rolloff: -24 });
+    const body = new Tone.Filter({ frequency: 110, type: 'peaking', Q: 0.8, gain: 8 }); // the boom's weight
+    const noise = new Tone.Noise('pink').chain(tone, body, env, level);
+    const v = { env, level, tone, noise, until: 0 };
+    thunderVoices.push(v);
+    return v;
+  };
   let wet = 0; // rain or snow 0..1: the crickets go quiet
+  // Raindrops: single ticks of noise scattered across the stereo field over the rain's hiss, bright
+  // on land, dull under the sea (heard through the surface).
+  const dropPan = new Tone.Panner(0).connect(channels.rain);
+  const dropFilter = new Tone.Filter(2600, 'highpass').connect(dropPan);
+  const drops = new Tone.NoiseSynth({ noise: { type: 'white' }, envelope: { attack: 0.001, decay: 0.025, sustain: 0, release: 0.01 } }).connect(dropFilter);
+  drops.volume.value = -80;
+  let dropRate = 0; // drops per tick (40 ticks a second)
+  let lastDrop = 0; // the drop voice is monophonic: each start must come after the one before
 
   let chord = CHORDS.D; // the chord the rhythm section is on, kept by beat()
 
   // --- kits ---
   const kits = {};
   let kitName = 'classic';
+  let seaName = 'temperate'; // the ocean's sea, which colours its kit
+  const room = (name) => ROOM[name] + (name === 'ocean' && seaName === 'polar' ? 3 : 0);
   let kit = null;
   let started = false;
   let textureProb = 0;
@@ -117,10 +170,11 @@ export function createEngine(Tone) {
       }, (KIT_FADE + 0.5) * 1000);
     }
     kit = next;
+    kit.setSea?.(seaName, 0);
     kit.start();
     for (const g of Object.values(kit.out)) g.gain.rampTo(1, KIT_FADE, t);
     const g = GROOVES[name];
-    reverb.decay = ROOM[name]; // regenerates the impulse in the background
+    reverb.decay = room(name); // regenerates the impulse in the background
     padLevel.volume.rampTo(PAD_DB[name], 2);
     transport.bpm.rampTo(g.bpm, 2);
     transport.swingSubdivision = g.swingSub;
@@ -130,6 +184,14 @@ export function createEngine(Tone) {
   transport.bpm.value = 84;
   transport.scheduleRepeat((time) => {
     if (kit && active) kit.texture(time, textureProb, Math.max(daylight, Math.min(1, wet * 2)));
+    if (Math.random() < dropRate) {
+      dropPan.pan.setValueAtTime(Math.random() * 1.6 - 0.8, time);
+      // Scattered within the tick, but never before the last drop: swing and tempo ramps can bring a tick's
+      // time close to the last one, and an earlier start throws inside the transport, which would take the
+      // rest of that tick's events (the names' notes) down with it.
+      lastDrop = Math.max(time + Math.random() / 40, lastDrop + 0.003);
+      drops.triggerAttackRelease(0.02, lastDrop, 0.3 + Math.random() * 0.7);
+    }
   }, 1 / 40);
 
   return {
@@ -160,6 +222,15 @@ export function createEngine(Tone) {
       await Tone.getContext().rawContext.resume();
       transport.start();
       master.volume.rampTo(MASTER_DB, 0.5);
+    },
+
+    // The ocean's sea (tropical, temperate, polar): its kit changes colour over a few seconds.
+    setSea(sea) {
+      if (sea === seaName) return;
+      seaName = sea;
+      if (!started) return;
+      kit?.setSea?.(sea, SEA_FADE);
+      if (kitName === 'ocean') reverb.decay = room('ocean');
     },
 
     // The scene's kit; before start() it is only remembered.
@@ -201,22 +272,63 @@ export function createEngine(Tone) {
       wet = Math.max(wx.rain, wx.snow);
       const under = kitName === 'ocean';
       rainFilter.frequency.rampTo(under ? 700 : 3200, 1);
-      const rainDb = wx.rain > 0.02 ? -46 + 18 * wx.rain - (under ? 4 : 0) : -80;
-      const windDb = wx.wind > 0.2 && !under ? -50 + 16 * wx.wind : -80;
+      const rainDb = wx.rain > 0.02 ? -22 + 18 * wx.rain - (under ? 2 : 0) : -80; // ~10 dB under the music
+      // Drops: under the sea fewer and duller; their level follows the rain's.
+      dropRate = wx.rain > 0.02 ? Math.min(0.9, wx.rain * (under ? 0.5 : 0.9)) : 0;
+      dropFilter.type = under ? 'bandpass' : 'highpass';
+      dropFilter.frequency.rampTo(under ? 900 : 2600, 1);
+      drops.volume.rampTo(dropRate ? -18 + 10 * wx.rain - (under ? 4 : 0) : -80, 1);
+      // Wind: on land it gusts through the air; under the sea it is the waves it raises, a low slow
+      // surge washing overhead; falling snow on its own is a soft hush.
+      windLfo.frequency.rampTo(under ? 0.12 : 0.07, 1);
+      windLfo.min = under ? 90 : 250;
+      windLfo.max = under ? 380 : 900;
+      // In a storm the base wind sits just under the rain's hiss and each gust (wx.gust 0..1, weather.js
+      // gustAt) roars up over it (measured: rain alone about -41 dB at the output, wind -49 base, -37 gust).
+      const gust = wx.wind > 0.2 ? -34 + 16 * wx.wind + 16 * wx.storm + 12 * wx.storm * (wx.gust ?? 0) + (under ? 4 : 0) : -80;
+      const hush = wx.snow > 0.05 ? -40 + 10 * wx.snow : -80;
+      const windDb = Math.max(gust, hush);
       for (const [src, vol, db] of [[rainNoise, rainLevel, rainDb], [windNoise, windLevel, windDb]]) {
-        vol.volume.rampTo(db, 1);
+        vol.volume.rampTo(db, vol === windLevel ? 0.3 : 1); // the wind follows the gusts closely
         if (db > -80 && src.state !== 'started') src.start();
         else if (db <= -80 && src.state === 'started') src.stop('+1.2');
       }
       if (windDb > -80 && windLfo.state !== 'started') windLfo.start();
     },
 
-    // Distant thunder `delay` seconds from now; strength 0..1.
+    // Thunder `delay` seconds from now (3 s a kilometre: the strike's distance); strength 0..1.
     thunder(delay, strength = 1) {
       const t = Tone.now() + delay;
-      thunderLevel.volume.setValueAtTime(-14 - delay * 0.8 + 6 * (strength - 1), t);
-      thunderNoise.start(t).stop(t + 7);
-      thunderEnv.triggerAttackRelease(5, t);
+      if (delay < 6 && strikes.loaded) {
+        const n = SAMPLES.thundercrack.hits.length;
+        let i = Math.floor(Math.random() * n);
+        if (i === lastStrike) i = (i + 1) % n; // never the same take twice running
+        lastStrike = i;
+        const far = delay / 6;
+        strikeTone.frequency.setValueAtTime(16000 * 0.15 ** far, t); // 16 kHz alongside, about 2.4 kHz at 2 km
+        strikes.triggerAttack(hz(60 + i), t, 10 ** ((-6 * far - 4 * (1 - strength)) / 20));
+        return;
+      }
+      const v = thunderVoices.find((x) => x.until <= t) ?? (thunderVoices.length < 8 ? thunderVoice() : null);
+      if (!v) return; // eight rumbles already rolling: this one is lost in them
+      const far = Math.min(1, delay / 15);
+      const len = 6 + 4 * far; // distant thunder rolls longer
+      v.until = t + len + 2;
+      const r = Math.random;
+      // The boom: nearer, a fast, heavy swell; far off, a slow, dark roll.
+      v.tone.frequency.setValueAtTime(900 - 600 * far, t);
+      v.env.attack = 0.08 + 1.2 * far;
+      v.env.decay = len;
+      const top = 20 - 16 * far + 6 * (strength - 1);
+      v.level.volume.cancelScheduledValues(t);
+      v.level.volume.setValueAtTime(top, t);
+      // The roll: the level surges and sags as echoes come back off the hills and the cloud.
+      for (let k = 1, at = t; at < t + len; k++) {
+        at += 0.35 + r() * 0.9;
+        v.level.volume.linearRampToValueAtTime(top - (k === 1 ? 0 : r() * 9), at);
+      }
+      v.noise.start(t).stop(t + len + 1.6);
+      v.env.triggerAttackRelease(len * 0.5, t);
     },
 
     // rate: smoothed issuances per second -> texture density.
@@ -233,13 +345,15 @@ export function createEngine(Tone) {
     // One 16th-note step of the rhythm section.
     beat(step, time) {
       if (!kit) return;
-      chord = harmonyAt(GROOVES[kitName], step).chord;
-      if (step % 16 === 0) {
-        // Every bar, even with the feed lost: the drone layer's own fade handles that.
+      const g = GROOVES[kitName];
+      chord = harmonyAt(g, step).chord;
+      const bars = padBars(g, step);
+      if (bars) {
+        // Even with the feed lost: the drone layer's own fade handles that.
         const { low, high } = padVoicing(chord);
-        const bar = Tone.Time('1m').toSeconds();
-        padLow.triggerAttackRelease(low.map(hz), bar, time, 0.6);
-        padHigh.triggerAttackRelease(high.map(hz), bar, time + 0.03, 0.45);
+        const dur = bars * Tone.Time('1m').toSeconds();
+        padLow.triggerAttackRelease(low.map(hz), dur, time, 0.6);
+        padHigh.triggerAttackRelease(high.map(hz), dur, time + 0.03, 0.45);
       }
       if (!active) return;
       for (const h of groove.step(GROOVES[kitName], step, intensity, burst)) kit.parts[h.part]?.(time, h.vel, h.notes);
@@ -278,6 +392,13 @@ export function createEngine(Tone) {
         // A slow two-note float, high and soft.
         eggChimes.triggerAttackRelease(up(third, 2), '1n', time, 0.18);
         eggChimes.triggerAttackRelease(up(fifth, 2), '1n', time + 1.6, 0.15);
+      } else if (kind === 'santa') {
+        if (detail.part === 'bells') {
+          const side = 0.7 * (detail.dir ?? 1);
+          sleighPan.pan.setValueAtTime(-side, time);
+          sleighPan.pan.linearRampToValueAtTime(side, time + (detail.dur ?? 18));
+          ringBells(time, detail.dur ?? 18);
+        } else hoHoHo(time, 1);
       } else if (kind === 'satellite') {
         // Two pings, like an old orbital beacon, on the chord's fifth.
         for (let i = 0; i < 2; i++) eggBeep.triggerAttackRelease(up(fifth, 2), 0.09, time + i * 0.5, 0.5);
@@ -304,6 +425,55 @@ export function createEngine(Tone) {
           if (on) eggBeep.triggerAttackRelease(up(root, 3), d, t, 0.45);
           t += d;
         }
+      } else if (kind === 'bottle') {
+        // A glassy clink, twice, as it bobs.
+        eggChimes.triggerAttackRelease(up(fifth, 2), '8n', time, 0.16);
+        eggChimes.triggerAttackRelease(up(root + 12, 2), '8n', time + 0.18, 0.12);
+      } else if (kind === 'jelly') {
+        eggVibes.triggerAttackRelease(up(third, 1), '1n', time, 0.2);
+      } else if (kind === 'fish') {
+        // A quick shimmer down the chord as the school flashes by.
+        [root + 12, fifth, third, root].forEach((m, i) => eggChimes.triggerAttackRelease(up(m, 2), '16n', time + i * 0.06, 0.1));
+      } else if (kind === 'angler') {
+        // A low, faraway note, as if from the dark.
+        eggRadio.triggerAttackRelease(up(root, 0), '2n', time, 0.4);
+      } else if (kind === 'chest') {
+        if (detail.part === 'creak') eggCello.triggerAttackRelease(hz(36 + ((root - 36) % 12)), 1.2, time, 0.3);
+        else {
+          eggChimes.triggerAttackRelease(up(root, 2), '2n', time, 0.25);
+          eggChimes.triggerAttackRelease(up(third, 2), '2n', time + 0.15, 0.2);
+        }
+      } else if (kind === 'turtle') {
+        eggVibes.triggerAttackRelease(up(root, 0), '1n', time, 0.25);
+        eggVibes.triggerAttackRelease(up(fifth, 0), '1n', time + 1.2, 0.2);
+      } else if (kind === 'periscope') {
+        // A sonar ping, echoing.
+        eggRadio.triggerAttackRelease(up(fifth, 2), 0.12, time, 0.5);
+      } else if (kind === 'ship') {
+        // A ship's horn: long and low for a cargo ship, shorter for a trawler; a yacht only a bell.
+        const low = 36 + ((root - 36) % 12);
+        // Clicked (detail.click): the ship answers. A cargo ship's deep two-tone blast; a trawler's
+        // two medium blasts; a yacht's small, bright horn, two quick toots.
+        if (detail.kind === 'cargo') horn.triggerAttackRelease([hz(low + 12), hz(low + 16)], detail.click ? 2.8 : 3.5, time, detail.click ? 0.9 : 0.5);
+        else if (detail.kind === 'trawler') {
+          horn.triggerAttackRelease([hz(low + 19), hz(low + 24)], 1.1, time, 0.7);
+          if (detail.click) horn.triggerAttackRelease([hz(low + 19), hz(low + 24)], 1.1, time + 1.5, 0.7);
+        } else if (detail.click) {
+          horn.triggerAttackRelease([hz(low + 28), hz(low + 31)], 0.22, time, 0.6);
+          horn.triggerAttackRelease([hz(low + 28), hz(low + 31)], 0.35, time + 0.35, 0.6);
+        } else eggChimes.triggerAttackRelease(up(fifth, 2), '2n', time, 0.15);
+      } else if (kind === 'bear' && detail.click) {
+        roar(time, 1);
+      } else if (kind === 'bear') {
+        // Ice creaking: a low cello swell and two soft, high notes like the floe groaning.
+        const low = 36 + ((root - 36) % 12);
+        eggCello.triggerAttackRelease(hz(low + 12), 2.5, time, 0.2);
+        eggChimes.triggerAttackRelease(up(fifth, 1), '4n', time + 1.4, 0.1);
+      } else if (kind === 'lighthouse') {
+        // A soft, distant foghorn: two low notes.
+        const low = 36 + ((root - 36) % 12);
+        eggCello.triggerAttackRelease(hz(low), 2.2, time, 0.3);
+        eggCello.triggerAttackRelease(hz(low), 2.2, time + 3, 0.25);
       } else if (kind === 'merkle') {
         // One chime per level as the tree builds, climbing chord tones; the root rings an octave up.
         const tones = [root, third, fifth, root + 12];
@@ -312,10 +482,12 @@ export function createEngine(Tone) {
       }
     },
 
-    // When the n-th suspicious sound of this tick should start: on the 8th-note grid, one 8th apart.
+    // When the n-th suspicious sound of this tick should start: on the scene's 8th grid (triplet 8ths in
+    // the jig), one 8th apart.
     susTime(n) {
-      const t = transport.state === 'started' ? transport.nextSubdivision('8n') : Tone.now();
-      return Math.max(Tone.now(), t) + n * Tone.Time('8n').toSeconds();
+      const grid = stepsOf(GROOVES[kitName]) === 12 ? '8t' : '8n';
+      const t = transport.state === 'started' ? transport.nextSubdivision(grid) : Tone.now();
+      return Math.max(Tone.now(), t) + n * Tone.Time(grid).toSeconds();
     },
 
     playSour(time) {
@@ -337,6 +509,22 @@ const hz = (m) => 440 * 2 ** ((m - 69) / 12);
 
 // A string voicing for a chord: cellos on the root and fifth (root in D2..C#3), violins on the third
 // and fifth in the octave above middle C.
+// How many bars the string pad holds from this step: 0 when it does not start one. Per scene (groove.pad):
+// 'bar' swells on every bar; 'chord' holds through each chord, swelling only when the chord changes;
+// 'none' has no string section.
+export function padBars(g, step) {
+  const n = stepsOf(g);
+  const mode = g.pad ?? 'bar';
+  if (step % n !== 0 || mode === 'none') return 0;
+  if (mode === 'bar') return 1;
+  const bar = step / n;
+  const at = (b) => g.prog[((b % g.prog.length) + g.prog.length) % g.prog.length];
+  if (step > 0 && at(bar - 1) === at(bar)) return 0;
+  let k = 1;
+  while (k < g.prog.length && at(bar + k) === at(bar)) k++;
+  return k;
+}
+
 export function padVoicing(c) {
   const up = (m, floor) => floor + ((((m - floor) % 12) + 12) % 12);
   const r = up(c[0], 38);
@@ -423,6 +611,7 @@ function buildKit(Tone, name, channels) {
     parts: k.parts,
     texture: k.texture,
     accent: k.accent,
+    setSea: k.setSea,
     note(ca, note, vel, time) {
       const [inst, dur, gain] = voice(ca);
       inst.triggerAttackRelease(note, dur, time, vel * gain);
@@ -435,6 +624,14 @@ function buildKit(Tone, name, channels) {
     },
   };
 }
+
+// How each sea mixes the ocean kit: gains, the melody instruments' treble cutoff (Hz), and the echoes'
+// feedback as a multiple of temperate's.
+const OCEAN_SEAS = {
+  tropical: { vibes: 0, marimba: 1, kalimba: 1.5, glock: 0, skank: 1.3, hat: 0, shaker: 1, epiano: 0, strum: 1, bells: 0, rim: 1, cellos: 0.4, cutoff: 20000, echo: 0.7 },
+  temperate: { vibes: 1, marimba: 0, kalimba: 1, glock: 0, skank: 1, hat: 1, shaker: 0, epiano: 1, strum: 0, bells: 0, rim: 1, cellos: 1, cutoff: 20000, echo: 1 },
+  polar: { vibes: 1, marimba: 0, kalimba: 0, glock: 1, skank: 0, hat: 0, shaker: 0, epiano: 0, strum: 0, bells: 1, rim: 0.35, cellos: 2.4, cutoff: 1400, echo: 1.4 },
+};
 
 const KITS = {
   // Classic: the Phase 3 palette made real (marimba, harp, violins, vibraphone; rain; hand chimes;
@@ -449,7 +646,7 @@ const KITS = {
       voices: {
         letsencrypt: [sampled(T, 'marimba', out.voices, { volume: -5, pan: -0.2 }), '8n', 1],
         google: [sampled(T, 'harp', out.voices, { volume: -7.5, pan: 0.25 }), '8n', 1],
-        strings: [sampled(T, 'violins', new T.Filter(2500, 'lowpass').connect(out.voices), { volume: -4.5, attack: 0.15, release: 1.5 }), '4n', 0.8],
+        strings: [sampled(T, 'violins', new T.Filter(2500, 'lowpass').connect(out.voices), { volume: -2.5, attack: 0.03, release: 1.5 }), '4n', 0.8],
         other: [sampled(T, 'vibes', out.voices, { volume: -3.5, release: 0.8, pan: 0.1 }), '8n', 1],
       },
       // Hand chimes on a chord tone: lower for wildcards, an octave up for the rest.
@@ -485,18 +682,20 @@ const KITS = {
     const pulsar = new T.Synth({ oscillator: { type: 'sine' }, envelope: { attack: 0.001, decay: 0.012, sustain: 0, release: 0.01 } }).connect(p);
     pulsar.volume.value = -36;
 
-    const strings = sampled(T, 'violins', new T.Filter(1800, 'lowpass').connect(out.beat), { volume: -16, attack: 1, release: 2.5 });
     const sub = new T.PolySynth({ voice: T.Synth, maxPolyphony: 4, options: { oscillator: { type: 'custom', partials: [1, 0.25] }, envelope: { attack: 0.02, decay: 0.5, sustain: 0.5, release: 0.6 } } }).connect(new T.Filter(400, 'lowpass').connect(out.beat));
     sub.volume.value = -14;
     const kick = new T.MembraneSynth({ pitchDecay: 0.05, octaves: 3, envelope: { attack: 0.002, decay: 0.55, sustain: 0, release: 0.1 } }).chain(new T.Filter(220, 'lowpass'), out.beat);
     kick.volume.value = -7;
-    const clapEcho = new T.FeedbackDelay({ delayTime: '8n.', feedback: 0.35, wet: 0.4 }).connect(out.beat);
+    // A soft synthwave arpeggio, a filtered saw, in its own ping-pong echo.
+    const arp = new T.Synth({ oscillator: { type: 'sawtooth' }, envelope: { attack: 0.005, decay: 0.25, sustain: 0.1, release: 0.3 } })
+      .chain(new T.Filter(1100, 'lowpass'), new T.PingPongDelay({ delayTime: '4n.', feedback: 0.3, wet: 0.35 }), out.beat);
+    arp.volume.value = -27;
     return {
       voices: {
-        letsencrypt: [sampled(T, 'vibes', echo, { volume: -3.5, release: 1, pan: -0.15 }), '8n', 1],
-        google: [sampled(T, 'glass', echo, { volume: -7, pan: 0.2 }), '4n', 1],
-        strings: [sampled(T, 'cellos', new T.Filter(1500, 'lowpass').connect(out.voices), { volume: -13, attack: 0.4, release: 2 }), '2n', 0.8],
-        other: [sampled(T, 'glock', echo, { volume: -11.5, pan: 0.3 }), '8n', 1],
+        letsencrypt: [sampled(T, 'vibes', echo, { volume: -3.5, release: 2.5, pan: -0.15 }), '2n', 1],
+        google: [sampled(T, 'glass', echo, { volume: -7, release: 2, pan: 0.2 }), '1n', 1],
+        strings: [sampled(T, 'cellos', new T.Filter(1500, 'lowpass').connect(out.voices), { volume: -11, attack: 0.04, release: 2 }), '2n', 0.8],
+        other: [sampled(T, 'glock', echo, { volume: -11.5, release: 2, pan: 0.3 }), '2n', 1],
       },
       accent(kind, time) {
         if (kind === 'wildcard') gong(time, 0.6);
@@ -511,10 +710,9 @@ const KITS = {
       },
       parts: {
         kick: (t, v) => kick.triggerAttackRelease('F1', '8n', t, v),
-        snare: hit(T, 'clap', clapEcho, { volume: -3 }),
         hat: hit(T, 'hat', out.beat, { volume: -19, pan: 0.3, filter: [5000, 'highpass'] }),
-        bass: (t, v, n) => sub.triggerAttackRelease(hz(n[0]), '4n', t, v),
-        chord: (t, v, n) => strings.triggerAttackRelease(n.map((m) => hz(m + 12)), '1m', t, v * 0.7),
+        arp: (t, v, n) => arp.triggerAttackRelease(hz(n[0]), '16n', t, v),
+        bass: (t, v, n) => sub.triggerAttackRelease(hz(n[0]), '2n', t, v),
       },
     };
   },
@@ -522,9 +720,36 @@ const KITS = {
   // Ocean, dub: FM electric piano with tremolo, kalimba drops, low cellos, vibraphone; clavinet
   // skanks on the offbeats drowning in echo; a deep round bass; a one-drop of boomy bass drum and
   // cross-stick through a dub delay; the sea itself (a recorded ocean drum) and bubbles.
+  // The sea colours it (setSea), over the same groove, tempo, key and melody. Tropical: strummed lead,
+  // marimba for the vibraphone, kalimba and clavinet forward, a shaker for the hi-hat, cellos back,
+  // short echoes. Temperate: as it is. Polar: bells lead, glockenspiel for the kalimba, no clavinet or
+  // hi-hat, a faint cross-stick, cellos forward, darker, long echoes and a longer room (set by the engine).
   ocean(T, out) {
-    const wet = new T.FeedbackDelay({ delayTime: '8n.', feedback: 0.3, wet: 0.25 }).connect(out.voices);
+    const tone = new T.Filter(20000, 'lowpass').connect(out.voices); // darkened for the polar sea
+    const wet = new T.FeedbackDelay({ delayTime: '8n.', feedback: 0.45, wet: 0.4 }).connect(tone); // the melody trails long echoes
+    const mix = {
+      vibes: new T.Gain(1).connect(wet),
+      marimba: new T.Gain(0).connect(wet),
+      kalimba: new T.Gain(1).connect(wet),
+      glock: new T.Gain(0).connect(out.voices), // past the darkening: the ice should ring
+      skank: new T.Gain(1),
+      hat: new T.Gain(1).connect(out.beat),
+      // The lead: electric piano; a bright strummed one in the tropics; bells at the pole.
+      epiano: new T.Gain(1), // into the tremolo, below
+      strum: new T.Gain(0).connect(wet),
+      bells: new T.Gain(0).connect(out.voices),
+      shaker: new T.Gain(0).connect(out.beat), // the tropics' hi-hat
+      rim: new T.Gain(1),
+      cellos: new T.Gain(1).connect(tone), // forward at the pole, back in the tropics
+    };
+    const pair = (a, b) => ({
+      triggerAttackRelease(n, d, t, v) {
+        a.triggerAttackRelease(n, d, t, v);
+        b.triggerAttackRelease(n, d, t, v);
+      },
+    });
     const trem = new T.Tremolo(4, 0.35).connect(wet).start();
+    mix.epiano.connect(trem);
     const sonar = new T.Synth({ oscillator: { type: 'sine' }, envelope: { attack: 0.005, decay: 2.5, sustain: 0, release: 2 } }).chain(new T.FeedbackDelay({ delayTime: '4n', feedback: 0.5, wet: 0.5 }), out.accents);
     sonar.volume.value = -20;
     const glass = sampled(T, 'glass', out.accents, { volume: -18 });
@@ -536,15 +761,31 @@ const KITS = {
     bubble.volume.value = -34;
 
     const dub = new T.FeedbackDelay({ delayTime: '8n.', feedback: 0.5, wet: 0.45 }).connect(out.beat);
-    const skank = sampled(T, 'clavi', new T.Filter(500, 'highpass').connect(into(T, dub, 0.35)), { volume: -12, release: 0.1 });
+    mix.skank.connect(into(T, dub, 0.35));
+    const skank = sampled(T, 'clavi', new T.Filter(500, 'highpass').connect(mix.skank), { volume: -12, release: 0.1 });
     const bass = sampled(T, 'upright', new T.Filter(380, 'lowpass').connect(out.beat), { volume: 2, release: 0.3 });
     const rimEcho = new T.FeedbackDelay({ delayTime: '8n.', feedback: 0.45, wet: 0.4 }).connect(out.beat);
+    mix.rim.connect(rimEcho);
     return {
       voices: {
-        letsencrypt: [sampled(T, 'epiano', trem, { volume: -0.5, pan: -0.2 }), '8n', 1],
-        google: [sampled(T, 'kalimba', wet, { volume: -5, pan: 0.3 }), '8n', 1],
-        strings: [sampled(T, 'cellos', new T.Filter(900, 'lowpass').connect(out.voices), { volume: -14, attack: 0.5, release: 2 }), '2n', 0.8],
-        other: [sampled(T, 'vibes', wet, { volume: -4, release: 0.8, pan: 0.1 }), '8n', 1],
+        letsencrypt: [
+          pair(
+            pair(sampled(T, 'epiano', mix.epiano, { volume: -0.5, pan: -0.2 }), sampled(T, 'strum', mix.strum, { volume: -4, release: 0.6, pan: -0.2 })),
+            sampled(T, 'handchimes', mix.bells, { volume: -12, release: 3, pan: -0.2 }),
+          ),
+          '8n',
+          1,
+        ],
+        google: [pair(sampled(T, 'kalimba', mix.kalimba, { volume: -5, pan: 0.3 }), sampled(T, 'glock', mix.glock, { volume: -16, release: 1.5, pan: 0.3 })), '8n', 1],
+        strings: [sampled(T, 'cellos', new T.Filter(900, 'lowpass').connect(mix.cellos), { volume: -12, attack: 0.04, release: 2 }), '2n', 0.8],
+        other: [pair(sampled(T, 'vibes', mix.vibes, { volume: -4, release: 0.8, pan: 0.1 }), sampled(T, 'marimba', mix.marimba, { volume: -3, pan: 0.1 })), '8n', 1],
+      },
+      setSea(sea, fade) {
+        const p = OCEAN_SEAS[sea] ?? OCEAN_SEAS.temperate;
+        for (const [k, g] of Object.entries(mix)) g.gain.rampTo(p[k], Math.max(0.01, fade));
+        tone.frequency.rampTo(p.cutoff, Math.max(0.01, fade));
+        dub.feedback.rampTo(0.5 * p.echo, Math.max(0.01, fade)); // the echoes trail longer at the pole
+        rimEcho.feedback.rampTo(0.45 * p.echo, Math.max(0.01, fade));
       },
       accent(kind, time, midi) {
         if (kind === 'wildcard') sonar.triggerAttackRelease(hz(midi + 12), 0.1, time, 0.6);
@@ -560,8 +801,8 @@ const KITS = {
       },
       parts: {
         kick: both(thump(T, out.beat, { note: 'B0', decay: 0.4, volume: -5 }), hit(T, 'bassdrum', out.beat, { volume: -5, filter: [250, 'lowpass'] })),
-        snare: hit(T, 'rim', rimEcho, { volume: -3 }),
-        hat: hit(T, 'hat', out.beat, { volume: -17, pan: 0.3, filter: [7000, 'lowpass'] }),
+        snare: hit(T, 'rim', mix.rim, { volume: -3 }),
+        hat: both(hit(T, 'hat', mix.hat, { volume: -17, pan: 0.3, filter: [7000, 'lowpass'] }), hit(T, 'shaker', mix.shaker, { volume: -12, pan: 0.3 })),
         bass: (t, v, n) => bass.triggerAttackRelease(hz(n[0]), '8n', t, v),
         chord: (t, v, n) => skank.triggerAttackRelease(n.map((m) => hz(m + 12)), 0.12, t, v),
       },
@@ -583,8 +824,8 @@ const KITS = {
       voices: {
         letsencrypt: [sampled(T, 'strum', out.voices, { volume: -6.5, pan: 0.3 }), '8n', 1],
         google: [sampled(T, 'harp', out.voices, { volume: -7, pan: 0.15 }), '8n', 1],
-        strings: [sampled(T, 'fiddle', out.voices, { volume: 1, attack: 0.08, release: 0.8, pan: -0.1 }), '4n', 0.8],
-        other: [sampled(T, 'flute', out.voices, { volume: -2, attack: 0.05, release: 0.6 }), '8n', 0.9],
+        strings: [sampled(T, 'fiddle', new T.Filter(2800, 'lowpass').connect(out.voices), { volume: -15, release: 0.4, pan: -0.1 }), '8n', 0.8], // spiccato: on the beat at jig speed; its bite softened, it cut through
+        other: [sampled(T, 'flute', out.voices, { volume: -10, release: 0.4 }), '8n', 0.9], // staccato, likewise
       },
       accent(kind, time, midi) {
         chimes.triggerAttackRelease(hz(kind === 'wildcard' ? midi : midi + 12), '2n', time, 0.55);

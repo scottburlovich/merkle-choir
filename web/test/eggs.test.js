@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   BEAM, FIRST_S, GAP_S, MAIN, MERKLE_RISE, RARE, RETRY_S, STAR_S, UFO_S, WHALE_S, WORDS,
-  createEggTimer, merkleLevels, nearest, secretWord, starAt, ufoAt, ufoBeamAt, whaleAt,
+  createEggTimer, drawSanta, fitsSea, needsNight, merkleLevels, nearest, secretWord, starAt, ufoAt, ufoBeamAt, whaleAt,
 } from '../eggs.js';
 
 function rng(seed) {
@@ -138,7 +138,7 @@ test('the timer picks from the scene pool, main egg most often, and skips what c
   }
   assert.deepEqual(Object.keys(counts).sort(), Object.keys(POOL.space).sort(), 'every space egg comes up');
   assert.ok(Object.entries(counts).every(([k, n]) => k === 'ufo' || n < counts.ufo), 'the UFO is the most common');
-  assert.equal(pickEgg('landscape', rnd, (k) => k !== 'star'), null, 'nothing left: null, so the timer retries');
+  assert.equal(pickEgg('landscape', rnd, () => false), null, 'nothing left: null, so the timer retries');
   assert.equal(pickEgg('space', () => 0.999, (k) => k === 'morse'), 'morse');
 });
 
@@ -191,4 +191,106 @@ test('the black hole: the sky flows inward over time, turning faster close in, u
   assert.ok(lensMap(R * 2, R, 10).turn > lensMap(R * 4, R, 10).turn, 'inner rings turn more');
   assert.equal(lensMap(R * 0.9, R, 5), null, 'inside the shadow is black');
   assert.equal(lensMap(R * 1.1, R, 15) === null || lensMap(R * 1.1, R, 15).src > R * 1.1, true, 'near the shadow, sky from much further out');
+});
+
+test('ocean eggs: all in the pool, night ones marked', async () => {
+  const { POOL, NIGHT, pickEgg } = await import('../eggs.js');
+  for (const k of ['whale', 'bottle', 'jelly', 'fish', 'angler', 'chest', 'turtle', 'periscope', 'lighthouse']) assert.ok(POOL.ocean[k] > 0, k);
+  assert.ok(NIGHT.has('angler') && NIGHT.has('lighthouse') && NIGHT.has('star'));
+  for (let i = 0; i < 200; i++) assert.ok(!NIGHT.has(pickEgg('ocean', Math.random, (k) => !NIGHT.has(k))), 'by day, no night eggs');
+});
+
+test('fish part round names: a fish on a name is pushed clear of it, one far away is left alone', async () => {
+  const { partAround } = await import('../eggs.js');
+  const box = { x: 100, y: 100, w: 120, h: 14 };
+  const cx = 160;
+  const cy = 107;
+  for (const [x, y] of [[cx, cy], [cx + 30, cy + 2], [cx - 50, cy - 4]]) {
+    const { dx, dy } = partAround(x, y, [box], 20);
+    const ux = (x + dx - cx) / (60 + 20);
+    const uy = (y + dy - cy) / (7 + 12);
+    assert.ok(Math.hypot(ux, uy) >= 0.999, `pushed clear from ${x},${y}`);
+  }
+  assert.deepEqual(partAround(500, 500, [box], 20), { dx: 0, dy: 0 });
+});
+
+test('periscope: moves like a submarine: climbs and dives only under way, stops to look, prop wash over 5 knots', async () => {
+  const { periscopeAt, PERISCOPE_S, SUB, subDepth } = await import('../eggs.js');
+  const { rise, up, look, down, sink } = PERISCOPE_S;
+  const total = rise + up + look + down + sink;
+  assert.equal(periscopeAt(0).across, 0);
+  assert.equal(periscopeAt(0).depth, 1, 'comes in deep');
+  assert.ok(Math.abs(periscopeAt(total).across - 1) < 1e-9, 'leaves by the far side');
+  assert.ok(periscopeAt(total).depth > 0.999, 'leaves deep');
+  assert.ok(periscopeAt(total / 2).knots < 1e-9, 'stops mid-crossing');
+  let prev = -1;
+  for (let tt = 0; tt <= total; tt += 0.1) {
+    const p = periscopeAt(tt);
+    assert.ok(p.across >= prev, 'never goes backwards');
+    prev = p.across;
+    if (p.mast > 0) {
+      assert.equal(p.depth, 0, 'the mast is up only at periscope depth');
+      assert.ok(Math.abs(p.slope) < 1e-12, 'and level');
+    }
+    // Depth changes only while it is moving: where it is level in depth, slope 0.
+    if (p.knots < 1) assert.ok(Math.abs(p.slope) < 1e-12, `no change of depth while (nearly) stopped, t=${tt.toFixed(1)}`);
+  }
+  // The climb is a smooth S along the way: level at both ends, steepest in the middle.
+  assert.ok(Math.abs(subDepth(0).slope) < 1e-12);
+  assert.ok(Math.abs(subDepth(SUB.climbTo).slope) < 1e-12);
+  assert.ok(subDepth(SUB.climbTo / 2).slope < 0);
+  assert.ok(subDepth((1 + SUB.diveFrom) / 2).slope > 0);
+  // Knots: top speed at the ends, under the wake threshold well before it stops.
+  assert.ok(Math.abs(periscopeAt(0).knots - SUB.topKnots) < 1e-9);
+  const quiet = [];
+  for (let tt = 0; tt <= total; tt += 0.1) if (periscopeAt(tt).knots < SUB.wakeKnots) quiet.push(tt);
+  assert.ok(quiet[0] < total / 2 - 3, 'bubbles stop seconds before it stops');
+});
+
+test('crossings come in at one height and leave at another', async () => {
+  const { ufoAt, UFO_S, whaleAt, WHALE_S } = await import('../eggs.js');
+  const w = 1000;
+  const u = { dir: 1, y0: 100, dy: 80, dur: UFO_S, amp: 0, f: 0.5, ph: 0 };
+  assert.equal(ufoAt(u, 0, w).y, 100);
+  assert.equal(ufoAt(u, UFO_S, w).y, 180);
+  const wh = { dir: -1, len: 300, y0: 500, dy: -60 };
+  assert.ok(Math.abs(whaleAt(wh, WHALE_S, w).y - (whaleAt(wh, 0, w).y - 60)) < 30, 'the whale leaves about 60 px higher');
+  assert.ok(whaleAt({ ...wh, dy: undefined }, 0, w).y === 500, 'old paths without dy still work');
+});
+
+test('a polar bear belongs only to the polar sea, a turtle anywhere else', () => {
+  assert.equal(fitsSea('bear', 'polar'), true);
+  assert.equal(fitsSea('bear', 'tropical'), false);
+  assert.equal(fitsSea('bear', 'temperate'), false);
+  assert.equal(fitsSea('turtle', 'polar'), false);
+  assert.equal(fitsSea('turtle', 'tropical'), true);
+  assert.equal(fitsSea('whale', 'polar'), true);
+});
+
+test('Santa comes only in December, to every scene', async () => {
+  const { POOL, inSeason } = await import('../eggs.js');
+  for (const scene of Object.keys(POOL)) assert.ok(POOL[scene].santa > 0, scene);
+  assert.equal(inSeason('santa', new Date(2026, 11, 12)), true);
+  assert.equal(inSeason('santa', new Date(2026, 10, 30)), false);
+  assert.equal(inSeason('santa', new Date(2027, 0, 1)), false);
+  assert.equal(inSeason('ufo', new Date(2026, 6, 1)), true);
+});
+
+test('in space, Santa and each of his nine reindeer wear a bubble helmet', () => {
+  const count = () => {
+    const n = { arc: 0 };
+    const ctx = new Proxy({}, { get: (o, k) => (k in o ? o[k] : k === 'arc' ? () => n.arc++ : () => {}), set: (o, k, v) => ((o[k] = v), true) });
+    return [ctx, n];
+  };
+  const [plain, a] = count();
+  drawSanta(plain, 0, 0, 1, 200, 1, 0, null);
+  const [space, b] = count();
+  drawSanta(space, 0, 0, 1, 200, 1, 0, null, true);
+  assert.equal(b.arc - a.arc, 10 * 2, 'a bubble and a glint each, for Santa and all nine reindeer');
+});
+
+test('Santa flies at night over land and sea, any time in space and classic', () => {
+  assert.ok(needsNight('santa', 'landscape') && needsNight('santa', 'ocean'));
+  assert.ok(!needsNight('santa', 'space') && !needsNight('santa', 'classic'));
+  assert.ok(needsNight('star', 'space'), 'the other night eggs are unchanged');
 });
