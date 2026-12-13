@@ -111,8 +111,16 @@ const (
 const (
 	capSus     = 10
 	capAccents = 2
-	capNotes   = 4
+	// Notes per tick follow the real volume: one for every notesPer issuances in the tick, between 1 and
+	// capNotes (so 4 at about 300 issuances/s, 12 at about 960/s), and the music's density with them.
+	capNotes = 12
+	notesPer = 40
 )
+
+// noteCap is how many notes a tick with this many issuances sends.
+func noteCap(issuances int64) int {
+	return int(min(capNotes, max(1, (issuances+notesPer/2)/notesPer)))
+}
 
 // Stats are processor-level counters, readable from any goroutine.
 type Stats struct {
@@ -170,8 +178,8 @@ type pending[T any] struct {
 }
 
 type noteSlot struct {
-	note pending[Note]
-	seen int
+	notes []pending[Note] // a uniform sample of up to capNotes of this CA's note-eligible issuances
+	seen  int
 }
 
 // caOrder fixes round-robin order; unknown keys sort after these.
@@ -258,9 +266,12 @@ func (a *Aggregator) Add(c ingest.Cert, now time.Time) {
 			s = &noteSlot{}
 			a.notes[c.CA] = s
 		}
-		s.seen++ // reservoir of one per CA
-		if a.rng.IntN(s.seen) == 0 {
-			s.note = pending[Note]{Note{D: d, U: u, CA: c.CA, I: infoOf(c)}, c.Timestamp}
+		s.seen++ // reservoir of capNotes per CA
+		p := pending[Note]{Note{D: d, U: u, CA: c.CA, I: infoOf(c)}, c.Timestamp}
+		if len(s.notes) < capNotes {
+			s.notes = append(s.notes, p)
+		} else if j := a.rng.IntN(s.seen); j < capNotes {
+			s.notes[j] = p
 		}
 	}
 }
@@ -309,7 +320,8 @@ func (a *Aggregator) Tick(now time.Time, hs []ingest.Health) Event {
 			ev.Accents = append(ev.Accents, p.item)
 		}
 	}
-	// One note per CA, round-robin from a rotating start so every CA gets turns under the cap.
+	// Notes round-robin over the CAs from a rotating start, one from each per round, so every CA gets turns
+	// under the cap and the mix of CAs is kept; the cap follows this tick's issuances.
 	var cas []string
 	for _, k := range caOrder {
 		if a.notes[k] != nil {
@@ -324,16 +336,34 @@ func (a *Aggregator) Tick(now time.Time, hs []ingest.Health) Event {
 	}
 	sort.Strings(extra)
 	cas = append(cas, extra...)
-	for i := range cas {
-		if len(ev.Notes) == capNotes {
+	want := noteCap(ev.Counts.Issuances)
+	sent := map[string]int{}
+	for round := 0; len(ev.Notes) < want; round++ {
+		more := false
+		for i := range cas {
+			if len(ev.Notes) == want {
+				break
+			}
+			ca := cas[(a.rr+i)%len(cas)]
+			s := a.notes[ca]
+			if round >= len(s.notes) {
+				continue
+			}
+			more = true
+			if p := s.notes[round]; fresh(p.ts) {
+				n := p.item
+				n.A = age(p.ts)
+				ev.Notes = append(ev.Notes, n)
+				sent[ca]++
+			}
+		}
+		if !more {
 			break
 		}
-		s := a.notes[cas[(a.rr+i)%len(cas)]]
-		if fresh(s.note.ts) {
-			n := s.note.item
-			n.A, n.More = age(s.note.ts), s.seen-1
-			ev.Notes = append(ev.Notes, n)
-		}
+	}
+	for i := range ev.Notes {
+		ca := ev.Notes[i].CA
+		ev.Notes[i].More = a.notes[ca].seen - sent[ca] // the CA's note-eligible issuances not sent
 	}
 	a.rr++
 

@@ -21,12 +21,35 @@ export const DENSITY_MAX = 1.0;
 
 export const EXTRA_SHARE = 0.2; // chance of a second note in a slot, as a share of density
 
-// Smoothed issuances/s -> probability that a slot plays: 20/s -> 0.4, 800/s and above -> 1.0.
-// Raised from 0.15-0.6 at the owner's listening check; with extra() the demo plays ~4.5 notes/s.
-export function density(rate) {
-  if (!(rate > 0)) return DENSITY_MIN;
-  const d = DENSITY_MIN + ((DENSITY_MAX - DENSITY_MIN) * Math.log10(rate / 20)) / Math.log10(40);
-  return Math.min(DENSITY_MAX, Math.max(DENSITY_MIN, d));
+// The rate's level (0..1, see createRange) -> probability that a slot plays, 0.4 to 1.0.
+// Raised from 0.15-0.6 at the owner's listening check.
+export function density(level) {
+  return DENSITY_MIN + (DENSITY_MAX - DENSITY_MIN) * Math.min(1, Math.max(0, level || 0));
+}
+
+// Where the smoothed rate sits in its own recent range, 0..1 (0.5 mid). The live logs swing in a narrow
+// band (measured 250-360/s), which a fixed 20-800/s scale heard as constant; measured against the last
+// few minutes, the music follows each rise and lull. The span is at least 20% of the middle, so a steady
+// feed's small noise stays near 0.5 instead of being stretched to the extremes.
+export const SLOW_K = 0.02; // per 500 ms tick: about 25 s
+export const RANGE_TICKS = 600; // 5 minutes of 500 ms ticks
+export function createRange(n = RANGE_TICKS) {
+  const xs = [];
+  return {
+    add(rate) {
+      xs.push(rate);
+      if (xs.length > n) xs.shift();
+    },
+    level(rate) {
+      if (xs.length < 60) return 0.5; // the first 30 s: no range yet
+      const s = [...xs].sort((a, b) => a - b);
+      const lo = s[Math.floor(s.length * 0.1)];
+      const hi = s[Math.floor(s.length * 0.9)];
+      const mid = (lo + hi) / 2;
+      const span = Math.max(hi - lo, 0.2 * mid, 1);
+      return Math.min(1, Math.max(0, 0.5 + (rate - mid) / span));
+    },
+  };
 }
 
 // Where in the bar a note may land, as a share of density: on the beat, then the 8ths, seldom the
@@ -51,6 +74,11 @@ const D_MAJOR = (i) => ({ chord: [50, 54, 57], phase: (i % 64) / 64 });
 export function createScheduler({ random = Math.random, harmony = D_MAJOR } = {}) {
   let pool = [];
   let rate = 0;
+  // The level follows a slower average (about 25 s), so it moves with the feed's minutes, not its batches
+  // (measured: the 2.5 s average swung 0 to 1 from one second to the next).
+  let slow = 0;
+  let ticks = 0;
+  const range = createRange();
   let cooldown = 0;
   let lastSour = -Infinity;
 
@@ -86,6 +114,10 @@ export function createScheduler({ random = Math.random, harmony = D_MAJOR } = {}
     get size() {
       return pool.length;
     },
+    // The smoothed rate's level in its recent range, 0..1, for the music's density, groove and texture.
+    get level() {
+      return range.level(slow);
+    },
     get rate() {
       return rate;
     },
@@ -102,6 +134,9 @@ export function createScheduler({ random = Math.random, harmony = D_MAJOR } = {}
     ingest(ev, now) {
       const perSec = (ev.counts?.issuances ?? 0) * 2; // one tick is 500 ms
       rate = rate === 0 ? perSec : rate * 0.8 + perSec * 0.2;
+      ticks++;
+      slow += (perSec - slow) * Math.max(SLOW_K, 1 / ticks); // a plain mean until it has SLOW_K's span
+      range.add(slow);
 
       for (const n of ev.notes ?? []) pool.push({ kind: 'note', d: n.d, u: n.u, ca: n.ca, a: n.a, i: n.i, arrived: now });
       for (const x of ev.accents ?? []) pool.push({ kind: 'accent', accent: x.kind, d: x.d, ca: x.ca, a: x.a, i: x.i, arrived: now });
@@ -128,7 +163,7 @@ export function createScheduler({ random = Math.random, harmony = D_MAJOR } = {}
       const hit = harmonyNow(index).hit;
       // A melody rest still plays a note that has waited LATE_MS, so a burst drains before the next arrives.
       const late = waiting().some((c) => now - c.arrived >= LATE_MS);
-      if (pool.length === 0 || (hit === undefined ? random() >= density(rate) * placement(index) : !hit && !late)) return null;
+      if (pool.length === 0 || (hit === undefined ? random() >= density(range.level(slow)) * placement(index) : !hit && !late)) return null;
 
       const notes = pool.filter((c) => c.kind === 'note');
       const accents = pool.filter((c) => c.kind === 'accent');
@@ -153,7 +188,7 @@ export function createScheduler({ random = Math.random, harmony = D_MAJOR } = {}
       const late = waiting().filter((c) => now - c.arrived >= LATE_MS);
       if (late.length) return noteAction(take(late), index, 0.7);
       const hit = harmonyNow(index).hit;
-      if ((hit === undefined ? !onBeat(index) : hit < 1) || random() >= density(rate) * EXTRA_SHARE) return null;
+      if ((hit === undefined ? !onBeat(index) : hit < 1) || random() >= density(range.level(slow)) * EXTRA_SHARE) return null;
       const notes = waiting();
       if (notes.length === 0) return null;
       return noteAction(take(notes), index, 0.7);

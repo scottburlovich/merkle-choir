@@ -281,7 +281,7 @@ Built and reviewed with the owner in one session. Wildlife is still awaiting the
   - Measured on 2 live CT logs: about 250–360 certificates a second, published in bursts every 1–2.5 s. The server sends at most 4 notes per 500 ms tick, one per CA, so about 3–4.5 notes/s arrive. They arrive 1.7–6.1 s after being logged (median 3.5 s).
   - Before: each scene's fixed tempo held notes back, and some scenes dropped many. Share of sent notes played: space 18%, ocean 41%, classic 66%, landscape 81%.
   - Now: a note waiting longer than 0.9 s plays on the next step, together with any others waiting, so bursts come out as chords (up to 5 at once). Measured share played: about 100% in every scene.
-  - Open question for the owner: the server cap means about 4 of roughly 300 certificates a second are heard. Sending more needs a server change and a denser way to show them.
+  - Open question for the owner: the server cap means about 4 of roughly 300 certificates a second are heard. Sending more needs a server change and a denser way to show them. Answered 2026-12-13: see "The music carries the real volume".
 - **What the colours mean:** the info panel lists each issuer's colour, what italic names mean (wildcards; government, military, bank and insurance domains), and what red means.
 - **Hover cards for every name:** issuer, valid from and expiry (UTC), the first 16 bytes of the SHA-256 fingerprint (marked when it is a precertificate), and the log. Red names keep the heuristic note ("looks suspicious").
 - **Display mode:** a button hides everything but the scene and its names, and asks for full screen. Esc leaves. The cursor hides after 2 s still. Where full screen is refused (some embedded browsers), it still hides the controls.
@@ -360,3 +360,15 @@ Built and reviewed with the owner in one session. Wildlife is still awaiting the
 10. **Commit:** the scenes/sound work was committed and pushed before starting.
 11. **Location (2026-12-12):** from the browser's time zone; no IP lookup. Location also drives true solar noon, hemisphere and seasons, and local weather.
 12. **Weather source (2026-12-12):** Open-Meteo (W1).
+
+## The music carries the real volume (2026-12-13, approved by the owner)
+
+The owner asked for the real certificate volume to be heard, as the brief required. Before, about 4 of roughly 300 certificates a second were heard, and the rate's only effect sat on a fixed 20–800/s scale where the live band (250–360/s) always sounded the same. Three changes, all approved by the owner:
+
+- **One grain per certificate (A):** each 500 ms tick, the page plays one tiny, soft high tick (2.5–7 kHz, 4 ms) for every issuance the server counted, on the rain layer (so the mixer's rain control mutes it). The logs publish in batches (measured: about half the ticks empty, up to 523 in one), so each tick's grains spread over 2 s, overlapping the next ticks'; the total stays exact. One buffer and one source node per tick, not one per grain. Tested: the buffer's energy doubles with twice the certificates.
+- **The music follows the rate's own recent range (B):** density, the groove's level (sparse, mid, busy) and the texture now follow where a 25 s average of the rate sits in its last 5 minutes (10th to 90th percentile), 0 to 1. The span is at least 20% of the middle, so a steady feed's noise is not stretched. It holds at 0.5 for the first 30 s. Tested: a 250–360/s swing reaches below 0.15 and above 0.85; a steady feed stays near 0.5; steady batches move it less than 0.1 a second. The fixed scale (`intensityOf`) is removed.
+- **The server sends notes in proportion (C):** a tick sends one note per 40 issuances, from 1 to 12 (was a fixed 4), so about 8 notes a second at 300/s. Each CA keeps a random sample of up to 12, and the notes round-robin over the CAs, so the mix of CAs is kept. Each note's `more` counts that CA's issuances not sent. This reverses the plan's "deliberately not proportional" cap. Tested: 351 issuances send 9 notes over 5 CAs; a busy single-CA tick sends 12; a quiet tick 1.
+- **Measured live (2 logs, 2 minutes, landscape):** 234 grains a second (the counter read 336 certificates/s), 5.6 notes played a second (was 3–4.5), worst frame 18 ms, no errors. The level moved at most about 0.2 per 5 s; it sat at 0.73–1 because the feed rose during the run and the range was still young.
+- **Owner's listening check:** "Sounds right", grains at −16 dB on the rain layer.
+- **Not done:** not checked in Safari or on the demo build.
+

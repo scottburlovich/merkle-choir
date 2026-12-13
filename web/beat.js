@@ -100,8 +100,7 @@ export function harmonyAt(g, i, level = 1) {
   return { chord: CHORDS[g.prog[Math.floor(i / n) % g.prog.length]], phase: (i % (4 * n)) / (4 * n), beat, hit };
 }
 
-// Smoothed issuance rate on a log scale: 20/s -> 0, 800/s -> 1.
-export const intensityOf = (rate) => (rate > 20 ? Math.min(1, Math.log10(rate / 20) / Math.log10(40)) : 0);
+// intensity: the rate's place in its recent range (sched.js createRange), 0..1.
 export const levelOf = (intensity) => (intensity < 0.3 ? 0 : intensity < 0.65 ? 1 : 2);
 
 // Steps through a groove. step(groove, i, intensity, burst) -> [{ part, vel, notes? (midi) }].

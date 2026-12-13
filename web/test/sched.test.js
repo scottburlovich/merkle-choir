@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   createScheduler, backlogLevel, density, expired, LATE_MS, POOL_MAX, FRESH_MS, MAX_EVENT_AGE_MS, SOUR_EVERY_MS, ACCENT_COOLDOWN,
-  DENSITY_MIN, DENSITY_MAX, placement,
+  DENSITY_MIN, DENSITY_MAX, placement, createRange,
 } from '../sched.js';
 
 // Small seeded PRNG (mulberry32) so failures reproduce.
@@ -23,11 +23,12 @@ const ev = ({ notes = [], accents = [], s = [], issuances = 400 } = {}) =>
   ({ v: 2, counts: { issuances }, notes, accents, sus: s });
 const always = () => 0; // random() = 0: every slot plays, first candidate is chosen
 
-test('density stays within bounds and rises with the rate', () => {
+test('density stays within bounds and rises with the level', () => {
   assert.equal(density(0), DENSITY_MIN);
-  assert.equal(density(1), DENSITY_MIN);
-  assert.equal(density(1e6), DENSITY_MAX);
-  assert.ok(density(100) < density(400));
+  assert.equal(density(-1), DENSITY_MIN);
+  assert.equal(density(1), DENSITY_MAX);
+  assert.equal(density(5), DENSITY_MAX);
+  assert.ok(density(0.3) < density(0.7));
 });
 
 test('pool is bounded and a slot plays at most one candidate', () => {
@@ -52,7 +53,7 @@ test('playback rate follows density, far below the supply', () => {
     const t = tick * 500;
     sc.ingest(ev({ notes: [note(), note(), note(), note()], issuances: 100 }), t); // 200/s
     for (let i = 0; i < 3; i++, slots++) {
-      want += density(200) * placement(slots); // every position in the bar, in turn
+      want += density(0.5) * placement(slots); // a steady rate sits mid-range
       if (sc.slot(slots, t + i * 170)) played++;
     }
   }
@@ -281,4 +282,36 @@ test('late notes all play together on the next step: nothing the server sent is 
   for (let r; (r = sc.extra(2, t)); ) plays.push(r);
   assert.equal(plays.filter(Boolean).length, 8, 'both bursts, at once');
   assert.equal(sc.size, 0);
+});
+
+test('the level follows the rate within its own recent range', () => {
+  const r = createRange();
+  assert.equal(r.level(300), 0.5, 'no range yet');
+  for (let i = 0; i < 600; i++) r.add(250 + 110 * (0.5 + 0.5 * Math.sin(i / 40))); // live-like: 250-360/s
+  assert.ok(r.level(255) < 0.15, `a lull ${r.level(255)}`);
+  assert.ok(r.level(355) > 0.85, `a rise ${r.level(355)}`);
+  assert.ok(Math.abs(r.level(305) - 0.5) < 0.1);
+  const flat = createRange();
+  for (let i = 0; i < 600; i++) flat.add(300 + (i % 2 ? 3 : -3)); // a steady feed's noise
+  assert.ok(Math.abs(flat.level(303) - 0.5) < 0.1, `noise not stretched ${flat.level(303)}`);
+  for (let i = 0; i < 600; i++) r.add(900); // the range moves with the feed
+  assert.ok(Math.abs(r.level(900) - 0.5) < 0.1);
+});
+
+test('the level moves with the feed\'s minutes, not its batches', () => {
+  const sc = createScheduler({ random: rng(5) });
+  const levels = [];
+  for (let tick = 0; tick < 1200; tick++) {
+    // Batches: every other tick empty, the rest about 300; a busier stretch in the second 5 minutes.
+    const busy = tick >= 600 ? 1.3 : 1;
+    sc.ingest(ev({ issuances: tick % 2 ? 0 : Math.round(300 * busy * (0.6 + 0.8 * rng(tick)())) }), tick * 500);
+    levels.push(sc.level);
+  }
+  // Steady stretches (after the first minute, and away from the step up) barely wobble.
+  let jump = 0;
+  for (let i = 120; i < levels.length; i++) {
+    if (i < 600 || i >= 700) jump = Math.max(jump, Math.abs(levels[i] - levels[i - 2]));
+  }
+  assert.ok(jump < 0.1, `level step per second ${jump}`);
+  assert.ok(levels[640] > 0.85, `rises when the feed gets busier: ${levels[640]}`);
 });

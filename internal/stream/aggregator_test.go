@@ -60,7 +60,8 @@ func TestBucketCapsAndOneBucketPerIssuance(t *testing.T) {
 	if len(ev.Sus) != capSus || ev.Overflow.Sus != 51-capSus {
 		t.Fatalf("sus %d overflow %d", len(ev.Sus), ev.Overflow.Sus)
 	}
-	if len(ev.Accents) != capAccents || len(ev.Notes) != capNotes {
+	// 351 issuances: 9 notes, so every CA once, then 4 of them twice.
+	if len(ev.Accents) != capAccents || len(ev.Notes) != 9 {
 		t.Fatalf("accents %d notes %d", len(ev.Accents), len(ev.Notes))
 	}
 	if ev.Counts.Issuances != 50*7+1 || ev.Counts.FlaggedIssuances != 51 || ev.Counts.Wildcard != 51 {
@@ -84,12 +85,14 @@ func TestBucketCapsAndOneBucketPerIssuance(t *testing.T) {
 			t.Fatalf("accent %+v", acc)
 		}
 	}
-	notesCA := map[string]bool{}
+	notesCA := map[string]int{}
 	for _, n := range ev.Notes {
-		if notesCA[n.CA] || n.More != 49 {
-			t.Fatalf("notes must be one per CA with more=49: %+v", ev.Notes)
+		notesCA[n.CA]++
+	}
+	for _, n := range ev.Notes {
+		if len(notesCA) != 5 || notesCA[n.CA] > 2 || n.More != 50-notesCA[n.CA] {
+			t.Fatalf("notes must round-robin the CAs with more = the rest: %+v", ev.Notes)
 		}
-		notesCA[n.CA] = true
 	}
 	// The top sus by score: the flagged wildcard scores the same as the others (6), so
 	// ties go to the earliest; it arrived last and is in overflow.
@@ -241,5 +244,31 @@ func TestEntriesAreSourceDeltas(t *testing.T) {
 	a.Tick(now, []ingest.Health{{Name: "x", EntriesRead: 100, State: "live"}})
 	if ev := a.Tick(now, []ingest.Health{{Name: "x", EntriesRead: 130, State: "live"}}); ev.Counts.Entries != 30 {
 		t.Fatalf("entries %d", ev.Counts.Entries)
+	}
+}
+
+// The notes a tick sends follow its issuances: one per 40, between 1 and capNotes.
+func TestNoteCapFollowsVolume(t *testing.T) {
+	for _, c := range []struct {
+		n    int64
+		want int
+	}{{0, 1}, {10, 1}, {60, 2}, {150, 4}, {180, 5}, {480, 12}, {5000, capNotes}} {
+		if got := noteCap(c.n); got != c.want {
+			t.Errorf("noteCap(%d) = %d, want %d", c.n, got, c.want)
+		}
+	}
+	a := newTestAgg(t)
+	now := time.Now()
+	for i := range 600 {
+		a.Add(cert("letsencrypt", now, fmt.Sprintf("busy%d.example", i)), now)
+	}
+	if ev := a.Tick(now, nil); len(ev.Notes) != capNotes || ev.Notes[0].More != 600-capNotes {
+		t.Fatalf("a busy tick from one CA: %d notes, more %d", len(ev.Notes), ev.Notes[0].More)
+	}
+	for i := range 20 {
+		a.Add(cert("google", now, fmt.Sprintf("quiet%d.example", i)), now)
+	}
+	if ev := a.Tick(now, nil); len(ev.Notes) != 1 {
+		t.Fatalf("a quiet tick: %d notes", len(ev.Notes))
 	}
 }

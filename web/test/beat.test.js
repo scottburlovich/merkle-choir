@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CHORDS, GROOVES, PARTS, createBeat, harmonyAt, intensityOf, levelOf, stepsOf } from '../beat.js';
+import { CHORDS, GROOVES, PARTS, createBeat, harmonyAt, levelOf, stepsOf } from '../beat.js';
 import { SCENES } from '../scenes.js';
 
 const run = (g, bars, intensity, burst = 1) => {
@@ -72,11 +72,9 @@ test('bass follows the chord progression in octave 2', () => {
   }
 });
 
-test('intensity and level map the rate', () => {
-  assert.equal(intensityOf(0), 0);
-  assert.equal(intensityOf(800), 1);
+test('level maps the intensity', () => {
   assert.equal(levelOf(0), 0);
-  assert.equal(levelOf(intensityOf(150)), 1);
+  assert.equal(levelOf(0.5), 1);
   assert.equal(levelOf(1), 2);
 });
 
@@ -139,4 +137,24 @@ test('the string pad: every bar in classic, once per chord in space, none at sea
   assert.deepEqual(bars(GROOVES.space), [2, 0, 2, 0, 2, 0, 1, 1]); // D D G G Bm Bm G A
   assert.equal(padBars(GROOVES.space, 3), 0, 'only on a bar start');
   assert.ok(bars(GROOVES.ocean).every((b) => b === 0) && bars(GROOVES.landscape).every((b) => b === 0));
+});
+
+test('one grain per issuance: the buffer\'s energy follows the count', async () => {
+  const { fillGrains, GRAIN_SPAN } = await import('../audio.js');
+  const sr = 48000;
+  let seed = 7;
+  const random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const energy = (count) => {
+    const l = new Float32Array(sr * GRAIN_SPAN);
+    const r = new Float32Array(sr * GRAIN_SPAN);
+    fillGrains(l, r, sr, count, random);
+    let e = 0;
+    for (let i = 0; i < l.length; i++) e += l[i] * l[i] + r[i] * r[i];
+    return e;
+  };
+  assert.equal(energy(0), 0);
+  const e150 = energy(150); // about 300 certificates/s
+  const e300 = energy(300);
+  assert.ok(e150 > 0);
+  assert.ok(Math.abs(e300 / e150 - 2) < 0.4, `twice the certificates, twice the energy: ${e300 / e150}`);
 });

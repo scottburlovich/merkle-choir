@@ -3,7 +3,7 @@
 import { createEngine } from './audio.js';
 import { SEA_NAMES, seaFor } from './sea.js';
 import { createScheduler } from './sched.js';
-import { GROOVES, harmonyAt, intensityOf, stepsOf } from './beat.js';
+import { GROOVES, harmonyAt, stepsOf } from './beat.js';
 import { createApp } from './app.js';
 import { createField, truncate } from './visuals.js';
 import { createClock, daylight, elevation, fireAt, locate, moonPhase, smokeAt } from './daytime.js';
@@ -276,8 +276,9 @@ function createAudio() {
     const per = 48 / stepsOf(GROOVES[field.scene]);
     if (tick++ % per !== 0) return;
     lateness = Math.max(lateness * 0.98, Tone.getContext().currentTime - time);
-    engine.setRainRate(available ? issuanceRate : 0);
-    engine.setActivity(available ? intensityOf(issuanceRate) : 0, issuanceRate > 0 ? lastPerSec / issuanceRate : 1);
+    // The music follows the rate's place in its own recent range (sched.level), not a fixed scale.
+    engine.setRainRate(available ? sched.level : 0);
+    engine.setActivity(available ? sched.level : 0, issuanceRate > 0 ? lastPerSec / issuanceRate : 1);
     const now = performance.now();
     const i = (tick - 1) / per;
     engine.beat(i, time);
@@ -307,6 +308,7 @@ function onEvent(ev, play) {
   $('demo').classList.toggle('hidden', ev.mode !== 'demo');
   if (lastState) badge(lastState);
   if (!play) return;
+  engine.grains(ev.counts.issuances, Tone.now() + 0.05); // every certificate of the tick, as a soft grain
   // Each lands on the 8th-note grid; several in one tick go an 8th apart so each is heard.
   sched.ingest(ev, performance.now()).forEach((a, i) => {
     const t = engine.susTime(i);
@@ -420,6 +422,7 @@ app.connect();
 // Debug handle for the browser checks.
 window.__choir = {
   get pool() { return sched.size; },
+  get level() { return sched.level; }, // the rate's place in its recent range
   get sparks() { return field.size; },
   get overlaps() { return field.overlaps(); },
   get scene() { return field.scene; },

@@ -14,6 +14,33 @@ const KIT_FADE = 1.5;
 // to the same level (see docs/measurements.md). Re-measure after changing a voice's sample or effects.
 // Reverb decay per scene (s): a dry campfire, a medium room, a deep sea, open space.
 const ROOM = { landscape: 2, classic: 3.5, ocean: 4.5, space: 9 };
+// One grain per issuance: every certificate the logs carried in a tick is heard as a tiny, soft tick of
+// high sine, so the music carries the real volume, not only the sampled names. The logs publish in
+// batches (measured: half the ticks empty, up to 523 in one), so each tick's grains spread over the next
+// GRAIN_SPAN seconds, overlapping the next ticks': the total stays exact and the stream doesn't stutter.
+// GRAIN_MAX is a safety cap per tick (4,000/s).
+export const GRAIN_SPAN = 2;
+export const GRAIN_MAX = 2000;
+const GRAIN_MS = 4;
+
+// Adds count grains to a stereo buffer (l, r) at random times, pitches (2.5-7 kHz), levels and pans.
+export function fillGrains(l, r, sr, count, random = Math.random) {
+  const len = Math.round((sr * GRAIN_MS) / 1000);
+  if (l.length <= len) return;
+  for (let g = 0; g < count; g++) {
+    const at = Math.floor(random() * (l.length - len));
+    const w = (2 * Math.PI * (2500 + random() * 4500)) / sr;
+    const amp = 0.05 + random() * 0.15;
+    const pan = (random() * Math.PI) / 2;
+    const gl = amp * Math.cos(pan);
+    const gr = amp * Math.sin(pan);
+    for (let i = 0; i < len; i++) {
+      const v = Math.sin(w * i) * Math.exp((-5 * i) / len);
+      l[at + i] += v * gl;
+      r[at + i] += v * gr;
+    }
+  }
+}
 const SEA_FADE = 3.5; // seconds for the ocean's music to take on a new sea, as long as the picture's fade
 // String section level per scene (dB): forward in space, a bed in classic and ocean, light at the campfire.
 const PAD_DB = { space: -6, classic: -10, ocean: -10, landscape: -14 };
@@ -57,6 +84,9 @@ export function createEngine(Tone) {
   const susFilter = new Tone.Filter({ frequency: 2200, type: 'lowpass', rolloff: -24 }).connect(channels.sus);
   const susLow = sampled(Tone, 'cellos', susFilter, { volume: 1, attack: 0.5, release: 2, pan: -0.15 });
   const susHigh = sampled(Tone, 'violins', susFilter, { volume: -3, attack: 0.6, release: 2, pan: 0.15 });
+
+  // --- the grains (fillGrains), on the rain layer: the texture of the feed, muted with it in the mixer.
+  const grainOut = new Tone.Filter({ frequency: 1800, type: 'highpass' }).connect(new Tone.Volume(-16).connect(channels.rain));
 
   // --- strings: a real section under every scene, holding each bar's chord (cellos low, violins on
   // top), so the harmony is played rather than droned. Level set per scene.
@@ -342,12 +372,12 @@ export function createEngine(Tone) {
       v.env.triggerAttackRelease(len * 0.5, t);
     },
 
-    // rate: smoothed issuances per second -> texture density.
-    setRainRate(rate) {
-      textureProb = active ? Math.min(0.9, rate / 800) : 0;
+    // level 0..1: the rate's place in its recent range -> texture density.
+    setRainRate(level) {
+      textureProb = active ? 0.9 * level : 0;
     },
 
-    // intensity 0..1 from the smoothed rate; burst = this tick's rate over the smoothed rate.
+    // intensity 0..1: the rate's place in its recent range; burst = this tick's rate over the smoothed rate.
     setActivity(i, b) {
       intensity = i;
       burst = b;
@@ -491,6 +521,18 @@ export function createEngine(Tone) {
         const m = detail.level === detail.top ? root + 12 : tones[detail.level % tones.length];
         eggChimes.triggerAttackRelease(up(m, 1), '2n', time, detail.level === detail.top ? 0.4 : 0.28);
       }
+    },
+
+    // One grain for each of this tick's issuances, over the next GRAIN_SPAN seconds from time: one buffer
+    // and one source node per tick, not one per grain.
+    grains(count, time) {
+      if (!active || !(count > 0)) return;
+      const raw = Tone.getContext().rawContext;
+      const buf = raw.createBuffer(2, Math.round(raw.sampleRate * GRAIN_SPAN), raw.sampleRate);
+      fillGrains(buf.getChannelData(0), buf.getChannelData(1), raw.sampleRate, Math.min(count, GRAIN_MAX));
+      const src = new Tone.ToneBufferSource(buf).connect(grainOut);
+      src.onended = () => src.dispose();
+      src.start(time);
     },
 
     // When the n-th suspicious sound of this tick should start: on the scene's 8th grid (triplet 8ths in
